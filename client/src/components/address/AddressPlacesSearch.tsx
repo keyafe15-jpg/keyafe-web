@@ -1,7 +1,9 @@
 import {
   AddressPlacesSearch as SharedAddressPlacesSearch,
+  placesNeedsManual,
   type AddressPlacesSearchProps,
   type ParsedPlace,
+  type PlacesSearchStatus,
 } from "@keyafe/shared";
 
 const storefrontFallbackInputClass =
@@ -19,4 +21,5 @@ export function AddressPlacesSearch(props: AddressPlacesSearchProps) {
   );
 }
 
-export type { ParsedPlace, AddressPlacesSearchProps };
+export { placesNeedsManual };
+export type { ParsedPlace, AddressPlacesSearchProps, PlacesSearchStatus };

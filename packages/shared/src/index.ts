@@ -15,7 +15,13 @@ export {
   type ParsedPlace,
 } from "./places";
 
-export { AddressPlacesSearch, type AddressPlacesSearchProps } from "./AddressPlacesSearch";
+export {
+  AddressPlacesSearch,
+  placesNeedsManual,
+  type AddressPlacesSearchProps,
+  type PlacesSearchStatus,
+} from "./AddressPlacesSearch";
+export { riderSearchQuery } from "./riderSearch";
 
 export {
   formatINR,

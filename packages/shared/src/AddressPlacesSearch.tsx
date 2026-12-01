@@ -8,8 +8,11 @@ import {
 } from "./places";
 import { cx } from "./cx";
 
-const defaultFallbackInputClass =
-  "w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20";
+export type PlacesSearchStatus = "loading" | "ready" | "fallback" | "error" | "manual";
+
+export function placesNeedsManual(status: PlacesSearchStatus): boolean {
+  return status === "error" || status === "fallback" || status === "manual";
+}
 
 export type AddressPlacesSearchProps = {
   value: string;
@@ -18,10 +21,11 @@ export type AddressPlacesSearchProps = {
   placeholder?: string;
   className?: string;
   disabled?: boolean;
-  /** Fallback text input when Places widget is unavailable. */
   fallbackInputClassName?: string;
   hintClassName?: string;
   errorHintClassName?: string;
+  onStatusChange?: (status: PlacesSearchStatus) => void;
+  onNeedManual?: () => void;
 };
 
 /**
@@ -35,15 +39,21 @@ export function AddressPlacesSearch({
   placeholder = "Start typing your building, society, or area",
   className,
   disabled,
-  fallbackInputClassName = defaultFallbackInputClass,
+  fallbackInputClassName: _fallbackInputClassName,
   hintClassName = "mt-1 text-[11px] text-slate-500",
   errorHintClassName = "mt-1 text-[11px] text-brand-700",
+  onStatusChange,
+  onNeedManual,
 }: AddressPlacesSearchProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const elementRef = useRef<google.maps.places.PlaceAutocompleteElement | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "fallback" | "error">(() =>
     getGoogleMapsApiKey() ? "loading" : "fallback",
   );
+  const [choseManual, setChoseManual] = useState(false);
+
+  const placesDown = status === "fallback" || status === "error";
+  const effectiveStatus: PlacesSearchStatus = choseManual ? "manual" : status;
 
   const handleSelect = useEffectEvent(
     async (event: google.maps.places.PlacePredictionSelectEvent) => {
@@ -62,6 +72,8 @@ export function AddressPlacesSearch({
           elementRef.current.value = parsed.mapSearchQuery;
         }
       } catch {
+        const typed = elementRef.current?.value ?? "";
+        if (typed) onChange(typed);
         setStatus("error");
       }
     },
@@ -73,8 +85,18 @@ export function AddressPlacesSearch({
   });
 
   const handleError = useEffectEvent(() => {
+    const typed = elementRef.current?.value ?? "";
+    if (typed) onChange(typed);
     setStatus("error");
   });
+
+  const notifyStatus = useEffectEvent((next: PlacesSearchStatus) => {
+    onStatusChange?.(next);
+  });
+
+  useEffect(() => {
+    notifyStatus(effectiveStatus);
+  }, [effectiveStatus, notifyStatus]);
 
   useEffect(() => {
     if (!getGoogleMapsApiKey()) {
@@ -137,81 +159,61 @@ export function AddressPlacesSearch({
 
   useEffect(() => {
     const el = elementRef.current;
-    if (!el || status !== "ready") return;
+    if (!el || status !== "ready" || placesDown) return;
     if (el.value !== value) el.value = value;
-  }, [value, status]);
+  }, [value, status, placesDown]);
 
   useEffect(() => {
     const el = elementRef.current;
-    if (!el || status !== "ready") return;
+    if (!el || status !== "ready" || placesDown) return;
     el.placeholder = placeholder;
-  }, [placeholder, status]);
+  }, [placeholder, status, placesDown]);
 
   useEffect(() => {
     const el = elementRef.current;
-    if (!el || status !== "ready") return;
+    if (!el || status !== "ready" || placesDown) return;
     el.disabled = Boolean(disabled);
-  }, [disabled, status]);
+  }, [disabled, status, placesDown]);
 
-  const showFallback = status === "fallback" || status === "error";
+  const enterManually = () => {
+    setChoseManual(true);
+    onNeedManual?.();
+  };
 
   return (
     <div className={cx("relative max-w-full min-w-0", className)}>
-      {status === "loading" && <p className={hintClassName}>Loading address search…</p>}
+      {status === "loading" && !placesDown && (
+        <p className={hintClassName}>Loading search…</p>
+      )}
 
       <div
         ref={hostRef}
-        className={cx("w-full", showFallback && "hidden")}
-        aria-hidden={showFallback}
+        className={cx("w-full", placesDown && "hidden")}
+        aria-hidden={placesDown}
       />
 
-      {showFallback && (
-        <div className="relative">
-          <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400">
-            <svg
-              width={16}
-              height={16}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path d="M20 20l-3-3" />
-            </svg>
-          </span>
-          <input
-            type="text"
-            value={value}
-            disabled={disabled}
-            autoComplete="off"
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={
-              status === "error" ? "Search unavailable — type a place name for riders" : placeholder
-            }
-            className={fallbackInputClassName}
-          />
-        </div>
-      )}
-
-      {status === "fallback" && (
-        <p className={hintClassName}>
-          Google Maps key not set — type what riders should search on Uber / Rapido.
-        </p>
-      )}
       {status === "error" && (
-        <p className={errorHintClassName}>
-          Couldn’t load Google Places. You can still type a map search manually.
-        </p>
+        <p className={errorHintClassName}>Search is down. Enter the address below.</p>
       )}
-      {status === "ready" && !value && (
-        <p className={hintClassName}>
-          Pick a nearby place if you can — or type what riders should search. Exact house goes in
-          the fields below.
-        </p>
+      {status === "fallback" && (
+        <p className={hintClassName}>Enter the address below.</p>
+      )}
+      {status === "ready" && (
+        <div className={hintClassName}>
+          <p>Search a landmark for the rider.</p>
+          {!choseManual && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                enterManually();
+              }}
+              className="mt-0.5 font-medium text-inherit underline decoration-current/40 hover:decoration-current"
+            >
+              Enter address manually
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

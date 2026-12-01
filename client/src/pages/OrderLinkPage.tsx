@@ -6,6 +6,7 @@ import { PRODUCT_COPY } from "@/content/product";
 import { usePaymentConfig } from "@/hooks/usePayments";
 import { payWithCashfree } from "@/lib/cashfree";
 import { AddressPlacesSearch } from "@/components/address/AddressPlacesSearch";
+import { useAddressSearchFlow } from "@/components/address/useAddressSearchFlow";
 import { BusinessGstFields } from "@/components/checkout/BusinessGstFields";
 import { gstinIssue } from "@/lib/gstin";
 import { cn } from "@/lib/cn";
@@ -13,7 +14,7 @@ import { missingDetailsHint, scrollToFirstFieldError } from "@/lib/missingDetail
 import { BlockedTooltip } from "@/components/ui/BlockedTooltip";
 import { manualDiscountRupees } from "@/lib/manualDiscount";
 import { stateNameFromCode, WEST_BENGAL_CODE } from "@/lib/indiaStates";
-import { gstAddedOnTop } from "@keyafe/shared";
+import { gstAddedOnTop, riderSearchQuery } from "@keyafe/shared";
 import { usePublicAddons } from "@/hooks/useAddons";
 import { LinkAddonsPicker } from "@/components/order/LinkAddonsPicker";
 import { ItemQty } from "@/components/order/ItemQty";
@@ -26,6 +27,7 @@ type PayChoice = "FULL" | "ADVANCE" | "COD";
 const PHONE_RE = /^[0-9+\-\s]{7,15}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PINCODE_RE = /^\d{6}$/;
+const RIDER_SEARCH_ERROR = "Type a place the rider can search (at least 3 characters)";
 
 function todayIso() {
   const d = new Date();
@@ -112,6 +114,8 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
   const [line2, setLine2] = useState("");
   const [landmark, setLandmark] = useState("");
   const [mapSearchQuery, setMapSearchQuery] = useState("");
+  const deliverySearch = useAddressSearchFlow();
+  const billingSearch = useAddressSearchFlow();
   const [pincode, setPincode] = useState("");
   const [pincodeResult, setPincodeResult] = useState<PincodeCheckResult | null>(null);
   const [date, setDate] = useState<string>(
@@ -222,21 +226,23 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
     }
     if (!date) e.date = "Pick a delivery date";
     if (fulfillment === "DELIVERY") {
+      if (deliverySearch.searchRequired && mapSearchQuery.trim().length < 3) {
+        e.mapSearchQuery = RIDER_SEARCH_ERROR;
+      }
       if (line1.trim().length < 3) e.line1 = "Street address is required";
       if (!PINCODE_RE.test(pincode)) e.pincode = "6-digit pincode";
       else if (pincodeResult && !pincodeResult.serviceable)
         e.pincode = "We may still deliver here, please call or WhatsApp us to confirm";
-      if (mapSearchQuery.trim().length < 3)
-        e.mapSearchQuery = "Tell us what to search on Uber / Rapido";
       if (!recipientIsMe) {
         if (recipientName.trim().length < 2) e.recipientName = "Enter the recipient's name";
         if (!PHONE_RE.test(deliveryPhone.trim())) e.deliveryPhone = "Enter a valid phone";
       }
       if (!billingSameAsDelivery) {
+        if (billingSearch.searchRequired && billMapSearchQuery.trim().length < 3) {
+          e.billMapSearchQuery = RIDER_SEARCH_ERROR;
+        }
         if (billLine1.trim().length < 3) e.billLine1 = "Billing street address is required";
         if (!PINCODE_RE.test(billPincode)) e.billPincode = "6-digit pincode";
-        if (billMapSearchQuery.trim().length < 3)
-          e.billMapSearchQuery = "Tell us what to search on Uber / Rapido";
       }
     }
     if (
@@ -254,17 +260,19 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
     gstin,
     date,
     fulfillment,
+    mapSearchQuery,
     line1,
     pincode,
     pincodeResult,
-    mapSearchQuery,
     recipientIsMe,
     recipientName,
     deliveryPhone,
     billingSameAsDelivery,
+    billMapSearchQuery,
     billLine1,
     billPincode,
-    billMapSearchQuery,
+    deliverySearch.searchRequired,
+    billingSearch.searchRequired,
     payChoice,
     advanceAmount,
     total,
@@ -273,6 +281,10 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
   // Errors stay hidden until the first submit attempt so a fresh form isn't all red.
   const errors: Record<string, string> = showErrors ? allErrors : {};
   const missingHint = missingDetailsHint(allErrors, pincodeResult);
+  const showDeliveryManual =
+    deliverySearch.showManual || Boolean(errors.line1 || errors.pincode);
+  const showBillingManual =
+    billingSearch.showManual || Boolean(errors.billLine1 || errors.billPincode);
 
   const submit = async () => {
     if (!isValid) {
@@ -288,7 +300,13 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
               line1: line1.trim(),
               line2: line2.trim() || null,
               landmark: landmark.trim() || null,
-              mapSearchQuery: mapSearchQuery.trim(),
+              mapSearchQuery: riderSearchQuery({
+                mapSearchQuery,
+                line1,
+                line2,
+                landmark,
+                pincode,
+              }),
               pincode,
               city: pincodeResult?.serviceable ? pincodeResult.city : null,
               area: pincodeResult?.serviceable ? pincodeResult.area : null,
@@ -305,7 +323,13 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
               line1: billLine1.trim(),
               line2: billLine2.trim() || null,
               landmark: billLandmark.trim() || null,
-              mapSearchQuery: billMapSearchQuery.trim(),
+              mapSearchQuery: riderSearchQuery({
+                mapSearchQuery: billMapSearchQuery,
+                line1: billLine1,
+                line2: billLine2,
+                landmark: billLandmark,
+                pincode: billPincode,
+              }),
               pincode: billPincode,
               city: null,
               area: null,
@@ -584,20 +608,25 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
             <div className="grid grid-cols-1 gap-x-3 gap-y-4 min-[400px]:grid-cols-2 sm:gap-x-4">
               <Field
                 label="Find your address"
-                required
+                required={deliverySearch.searchRequired}
                 error={errors.mapSearchQuery}
                 className="col-span-2"
               >
                 <AddressPlacesSearch
                   value={mapSearchQuery}
                   onChange={setMapSearchQuery}
+                  onStatusChange={deliverySearch.onStatusChange}
+                  onNeedManual={deliverySearch.onNeedManual}
                   onPlaceSelect={(place) => {
+                    deliverySearch.onPlacePicked();
                     if (place.line1) setLine1(place.line1);
                     if (place.city) setLine2(place.city);
                     if (place.pincode) setPincode(place.pincode);
                   }}
                 />
               </Field>
+              {showDeliveryManual && (
+                <>
               <Field label="Address line 1" required error={errors.line1} className="col-span-2">
                 <Input value={line1} onChange={setLine1} placeholder="Flat / building / street" />
               </Field>
@@ -639,6 +668,8 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
                     ) : null)}
                 </div>
               </Field>
+                </>
+              )}
               <div className="col-span-2">
                 <CheckRow
                   checked={billingSameAsDelivery}
@@ -653,51 +684,58 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
                 <ColumnLabel className="col-span-2">Billing address</ColumnLabel>
                 <Field
                   label="Find billing address"
-                  required
+                  required={billingSearch.searchRequired}
                   error={errors.billMapSearchQuery}
                   className="col-span-2"
                 >
                   <AddressPlacesSearch
                     value={billMapSearchQuery}
                     onChange={setBillMapSearchQuery}
+                    onStatusChange={billingSearch.onStatusChange}
+                    onNeedManual={billingSearch.onNeedManual}
                     onPlaceSelect={(place) => {
+                      billingSearch.onPlacePicked();
                       if (place.line1) setBillLine1(place.line1);
                       if (place.city) setBillLine2(place.city);
                       if (place.pincode) setBillPincode(place.pincode);
                     }}
                   />
                 </Field>
-                <Field
-                  label="Address line 1"
-                  required
-                  error={errors.billLine1}
-                  className="col-span-2"
-                >
-                  <Input
-                    value={billLine1}
-                    onChange={setBillLine1}
-                    placeholder="Flat / building / street"
-                  />
-                </Field>
-                <Field label="Area (optional)">
-                  <Input value={billLine2} onChange={setBillLine2} placeholder="Area / locality" />
-                </Field>
-                <Field label="Landmark (optional)">
-                  <Input
-                    value={billLandmark}
-                    onChange={setBillLandmark}
-                    placeholder="Near the metro station"
-                  />
-                </Field>
-                <Field label="Pincode" required error={errors.billPincode}>
-                  <Input
-                    value={billPincode}
-                    onChange={(v) => setBillPincode(v.replace(/\D/g, "").slice(0, 6))}
-                    placeholder="711202"
-                    className="w-32"
-                    inputMode="numeric"
-                  />
-                </Field>
+                {showBillingManual && (
+                  <>
+                    <Field
+                      label="Address line 1"
+                      required
+                      error={errors.billLine1}
+                      className="col-span-2"
+                    >
+                      <Input
+                        value={billLine1}
+                        onChange={setBillLine1}
+                        placeholder="Flat / building / street"
+                      />
+                    </Field>
+                    <Field label="Area (optional)">
+                      <Input value={billLine2} onChange={setBillLine2} placeholder="Area / locality" />
+                    </Field>
+                    <Field label="Landmark (optional)">
+                      <Input
+                        value={billLandmark}
+                        onChange={setBillLandmark}
+                        placeholder="Near the metro station"
+                      />
+                    </Field>
+                    <Field label="Pincode" required error={errors.billPincode}>
+                      <Input
+                        value={billPincode}
+                        onChange={(v) => setBillPincode(v.replace(/\D/g, "").slice(0, 6))}
+                        placeholder="711202"
+                        className="w-32"
+                        inputMode="numeric"
+                      />
+                    </Field>
+                  </>
+                )}
               </div>
             )}
           </Section>

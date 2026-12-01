@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../../config/db.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { HttpError } from "../../utils/httpError.js";
+import { riderSearchQuery } from "../../lib/riderSearch.js";
 
 export const addressRouter = Router();
 
@@ -13,11 +14,7 @@ const addressSchema = z.object({
   line1: z.string().trim().min(3, "Address line 1 is required").max(200),
   line2: z.string().trim().max(200).optional().or(z.literal("")),
   landmark: z.string().trim().max(200).optional().or(z.literal("")),
-  mapSearchQuery: z
-    .string()
-    .trim()
-    .min(3, "Rapido search is required")
-    .max(200, "Search text is too long"),
+  mapSearchQuery: z.string().trim().max(200, "Search text is too long").optional().or(z.literal("")),
   city: z.string().trim().min(2, "City is required").max(80),
   state: z.string().trim().min(2, "State is required").max(80),
   stateCode: z.string().trim().min(1, "State code is required").max(10),
@@ -69,7 +66,7 @@ addressRouter.post("/", async (req, res) => {
       line1: input.line1,
       line2: input.line2 || null,
       landmark: input.landmark || null,
-      mapSearchQuery: input.mapSearchQuery,
+      mapSearchQuery: riderSearchQuery(input),
       city: input.city,
       state: input.state,
       stateCode: input.stateCode,

@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Field } from "@/components/form/Field";
-import { AddressPlacesSearch, type ParsedPlace } from "@/components/address/AddressPlacesSearch";
+import {
+  AddressPlacesSearch,
+  placesNeedsManual,
+  type ParsedPlace,
+  type PlacesSearchStatus,
+} from "@/components/address/AddressPlacesSearch";
 import { cn } from "@/lib/cn";
 
 export const compactAddressInputClass =
@@ -51,6 +56,7 @@ export function CompactAddressFields({
   onPincode,
   line1Error,
   pincodeError,
+  searchError,
   forceOpen,
   besidePincode,
 }: {
@@ -69,15 +75,29 @@ export function CompactAddressFields({
   onPincode: (value: string) => void;
   line1Error?: string;
   pincodeError?: string;
+  searchError?: string;
   forceOpen?: boolean;
   /** Sits on the PIN row — delivery ₹ on the place-order form. */
   besidePincode?: ReactNode;
 }) {
   const hasAddress = line1.trim().length > 0 || pincode.trim().length > 0;
   const [manualOpen, setManualOpen] = useState(() => hasAddress);
+  const [manualByChoice, setManualByChoice] = useState(false);
+  const [placesStatus, setPlacesStatus] = useState<PlacesSearchStatus>("loading");
   const [landmarkOpen, setLandmarkOpen] = useState(() => landmark.trim().length > 0);
   const [flatOpen, setFlatOpen] = useState(() => line2.trim().length > 0);
   const lockedOpen = Boolean(forceOpen || line1Error || pincodeError);
+  const searchRequired =
+    !manualByChoice &&
+    placesStatus !== "error" &&
+    placesStatus !== "fallback" &&
+    placesStatus !== "manual";
+
+  const openManual = () => setManualOpen(true);
+  const enterManually = () => {
+    setManualByChoice(true);
+    setManualOpen(true);
+  };
   const hadAddress = useRef(hasAddress);
 
   useEffect(() => {
@@ -99,10 +119,15 @@ export function CompactAddressFields({
 
   return (
     <>
-      <Field label={searchLabel} required className="col-span-2">
+      <Field label={searchLabel} required={searchRequired} error={searchError} className="col-span-2">
         <AddressPlacesSearch
           value={searchValue}
           onChange={onSearchChange}
+          onStatusChange={(status) => {
+            setPlacesStatus(status);
+            if (placesNeedsManual(status)) openManual();
+          }}
+          onNeedManual={enterManually}
           onPlaceSelect={(place) => {
             setManualOpen(true);
             onPlaceSelect(place);
@@ -216,7 +241,7 @@ export function CompactAddressFields({
       ) : (
         <button
           type="button"
-          onClick={() => setManualOpen(true)}
+          onClick={enterManually}
           className="col-span-2 -mt-1 text-left text-xs font-medium text-brand-700 hover:underline"
         >
           Enter address manually

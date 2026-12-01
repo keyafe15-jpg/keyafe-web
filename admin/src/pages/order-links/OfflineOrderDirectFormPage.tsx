@@ -53,6 +53,7 @@ import {
   compactAddressInputClass,
 } from "@/components/address/CompactAddressFields";
 import type { ParsedPlace } from "@/components/address/AddressPlacesSearch";
+import { riderSearchQuery } from "@keyafe/shared";
 import { CustomerLookupField } from "@/components/form/CustomerLookup";
 import {
   emptyPaymentLine,
@@ -507,7 +508,6 @@ export function OfflineOrderDirectFormPage() {
 
   const addressIssue = ((): string | null => {
     if (fulfillment === "PICKUP") return null;
-    if (mapSearchQuery.trim().length < 3) return "Search the delivery address";
     if (line1.trim().length < 3) return "Add address line 1";
     if (!/^\d{6}$/.test(pincode)) return "Enter a 6-digit pincode";
     if (pincodeChecking) return "Checking pincode…";
@@ -516,7 +516,6 @@ export function OfflineOrderDirectFormPage() {
       if (!/^[0-9+\-\s]{7,15}$/.test(deliveryPhone.trim())) return "Enter a valid recipient phone";
     }
     if (!billingSameAsDelivery) {
-      if (billMapSearchQuery.trim().length < 3) return "Search the billing address";
       if (billLine1.trim().length < 3) return "Add billing address line 1";
       if (!/^\d{6}$/.test(billPincode)) return "Enter a 6-digit billing pincode";
     }
@@ -657,7 +656,14 @@ export function OfflineOrderDirectFormPage() {
                 line1: line1.trim(),
                 line2: line2.trim() || null,
                 landmark: landmark.trim() || null,
-                mapSearchQuery: mapSearchQuery.trim(),
+                mapSearchQuery: riderSearchQuery({
+                  mapSearchQuery,
+                  line1,
+                  line2,
+                  landmark,
+                  city: pincodeInfo?.city ?? (place?.city || zoneCity.trim() || null),
+                  pincode,
+                }),
                 pincode,
                 city: pincodeInfo?.city ?? (place?.city || zoneCity.trim() || null),
                 area: pincodeInfo?.area ?? (zoneArea.trim() || null),
@@ -679,7 +685,13 @@ export function OfflineOrderDirectFormPage() {
                 line1: billLine1.trim(),
                 line2: billLine2.trim() || null,
                 landmark: billLandmark.trim() || null,
-                mapSearchQuery: billMapSearchQuery.trim(),
+                mapSearchQuery: riderSearchQuery({
+                  mapSearchQuery: billMapSearchQuery,
+                  line1: billLine1,
+                  line2: billLine2,
+                  landmark: billLandmark,
+                  pincode: billPincode,
+                }),
                 pincode: billPincode,
                 city: null,
                 area: null,

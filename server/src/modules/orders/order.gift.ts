@@ -1,17 +1,23 @@
 import { z } from "zod";
+import { riderSearchQuery } from "../../lib/riderSearch.js";
 
 /** Shared delivery / billing address snapshot shape. */
-export const orderAddressSchema = z.object({
-  line1: z.string().trim().min(3),
-  line2: z.string().trim().optional().nullable(),
-  landmark: z.string().trim().optional().nullable(),
-  mapSearchQuery: z.string().trim().min(3, "Tell us what to search on Uber / Rapido").max(200),
-  pincode: z.string().regex(/^\d{6}$/),
-  city: z.string().trim().optional().nullable(),
-  area: z.string().trim().optional().nullable(),
-  state: z.string().trim().optional().nullable(),
-  stateCode: z.string().trim().optional().nullable(),
-});
+export const orderAddressSchema = z
+  .object({
+    line1: z.string().trim().min(3),
+    line2: z.string().trim().optional().nullable(),
+    landmark: z.string().trim().optional().nullable(),
+    mapSearchQuery: z.string().trim().max(200).optional().nullable(),
+    pincode: z.string().regex(/^\d{6}$/),
+    city: z.string().trim().optional().nullable(),
+    area: z.string().trim().optional().nullable(),
+    state: z.string().trim().optional().nullable(),
+    stateCode: z.string().trim().optional().nullable(),
+  })
+  .transform((a) => ({
+    ...a,
+    mapSearchQuery: riderSearchQuery(a),
+  }));
 
 export type OrderAddressInput = z.infer<typeof orderAddressSchema>;
 

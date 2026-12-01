@@ -11,6 +11,7 @@ import { trackBeginCheckout } from "@/lib/analytics";
 import { useFreeDelivery, usePreviewCoupon } from "@/hooks/useCoupons";
 import { usePincodeCheck, type PincodeCheckResult } from "@/hooks/usePincodeCheck";
 import { AddressPlacesSearch } from "@/components/address/AddressPlacesSearch";
+import { useAddressSearchFlow } from "@/components/address/useAddressSearchFlow";
 import { StateSelect } from "@/components/address/StateSelect";
 import { BusinessGstFields } from "@/components/checkout/BusinessGstFields";
 import { gstinIssue } from "@/lib/gstin";
@@ -18,6 +19,7 @@ import { PRODUCT_COPY } from "@/content/product";
 import { cn } from "@/lib/cn";
 import { stateNameFromCode, WEST_BENGAL_CODE } from "@/lib/indiaStates";
 import { missingDetailsHint, scrollToFirstFieldError } from "@/lib/missingDetails";
+import { riderSearchQuery } from "@keyafe/shared";
 import { BlockedTooltip } from "@/components/ui/BlockedTooltip";
 import { LineExtras } from "@/components/order/LineExtras";
 import { ItemQty } from "@/components/order/ItemQty";
@@ -27,6 +29,7 @@ type Fulfillment = "DELIVERY" | "PICKUP";
 const PHONE_RE = /^[0-9+\-\s]{7,15}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PINCODE_RE = /^\d{6}$/;
+const RIDER_SEARCH_ERROR = "Type a place the rider can search (at least 3 characters)";
 
 export function CheckoutPage() {
   const navigate = useNavigate();
@@ -68,6 +71,8 @@ export function CheckoutPage() {
   const [line2, setLine2] = useState("");
   const [landmark, setLandmark] = useState("");
   const [mapSearchQuery, setMapSearchQuery] = useState("");
+  const deliverySearch = useAddressSearchFlow();
+  const billingSearch = useAddressSearchFlow();
   const [pincode, setPincode] = useState("");
   // Only collected for pan-India carts; local zones are all West Bengal.
   const [stateCode, setStateCode] = useState("");
@@ -134,7 +139,14 @@ export function CheckoutPage() {
     setLandmark(address.landmark ?? "");
     setPincode(address.pincode);
     setStateCode(address.stateCode ?? "");
-    setMapSearchQuery(`${address.line1}, ${address.city}, ${address.pincode}`);
+    setMapSearchQuery(
+      riderSearchQuery({
+        mapSearchQuery: address.mapSearchQuery,
+        line1: address.line1,
+        city: address.city,
+        pincode: address.pincode,
+      }),
+    );
     const digits = (v: string) => v.replace(/\D/g, "").slice(-10);
     const otherName =
       !!address.recipientName &&
@@ -215,6 +227,9 @@ export function CheckoutPage() {
           ? "Your chosen delivery time is in the past. Please pick a new date/slot on the product pages."
           : `${expiredLines.length} of your items have a delivery time that has passed. Update them on the product pages.`;
     if (fulfillment === "DELIVERY") {
+      if (deliverySearch.searchRequired && mapSearchQuery.trim().length < 3) {
+        e.mapSearchQuery = RIDER_SEARCH_ERROR;
+      }
       if (line1.trim().length < 3) e.line1 = "Street address is required";
       if (!PINCODE_RE.test(pincode)) e.pincode = "6-digit pincode";
       // else if (
@@ -224,18 +239,17 @@ export function CheckoutPage() {
       // )
       //   e.pincode =
       //     "We may still deliver here, please call or WhatsApp us to confirm";
-      if (mapSearchQuery.trim().length < 3)
-        e.mapSearchQuery = "Tell us what to search on Uber / Rapido";
       if (hasOnlyPanIndiaItems && !stateCode) e.stateCode = "Select the delivery state";
       if (!recipientIsMe) {
         if (recipientName.trim().length < 2) e.recipientName = "Enter the recipient's name";
         if (!PHONE_RE.test(deliveryPhone.trim())) e.deliveryPhone = "Enter a valid phone";
       }
       if (!billingSameAsDelivery) {
+        if (billingSearch.searchRequired && billMapSearchQuery.trim().length < 3) {
+          e.billMapSearchQuery = RIDER_SEARCH_ERROR;
+        }
         if (billLine1.trim().length < 3) e.billLine1 = "Billing street address is required";
         if (!PINCODE_RE.test(billPincode)) e.billPincode = "6-digit pincode";
-        if (billMapSearchQuery.trim().length < 3)
-          e.billMapSearchQuery = "Tell us what to search on Uber / Rapido";
         if (hasOnlyPanIndiaItems && !billStateCode) e.billStateCode = "Select the billing state";
       }
     }
@@ -249,10 +263,10 @@ export function CheckoutPage() {
     expiredLines.length,
     lines.length,
     fulfillment,
+    mapSearchQuery,
     line1,
     pincode,
     pincodeResult,
-    mapSearchQuery,
     hasOnlyPanIndiaItems,
     stateCode,
     isBusinessOrder,
@@ -262,15 +276,21 @@ export function CheckoutPage() {
     recipientName,
     deliveryPhone,
     billingSameAsDelivery,
+    billMapSearchQuery,
     billLine1,
     billPincode,
-    billMapSearchQuery,
     billStateCode,
+    deliverySearch.searchRequired,
+    billingSearch.searchRequired,
   ]);
   const isValid = Object.keys(allErrors).length === 0 && lines.length > 0;
   // Errors stay hidden until the first submit attempt so a fresh form isn't all red.
   const errors: Record<string, string> = showErrors ? allErrors : {};
   const missingHint = missingDetailsHint(allErrors, pincodeResult);
+  const showDeliveryManual =
+    deliverySearch.showManual || Boolean(errors.line1 || errors.pincode);
+  const showBillingManual =
+    billingSearch.showManual || Boolean(errors.billLine1 || errors.billPincode);
 
   if (redirectingToPayment) {
     return (
@@ -301,7 +321,13 @@ export function CheckoutPage() {
 
   const saveNewAddress = async () => {
     if (!user) return;
-    if (!line1.trim() || !pincode.trim() || !mapSearchQuery.trim()) {
+    if (
+      (deliverySearch.searchRequired && mapSearchQuery.trim().length < 3) ||
+      !line1.trim() ||
+      !pincode.trim()
+    ) {
+      setShowErrors(true);
+      deliverySearch.openDetails();
       setSubmitError("Please complete the address details before saving.");
       return;
     }
@@ -313,7 +339,14 @@ export function CheckoutPage() {
       line1: line1.trim(),
       line2: line2.trim() || undefined,
       landmark: landmark.trim() || undefined,
-      mapSearchQuery: mapSearchQuery.trim(),
+      mapSearchQuery: riderSearchQuery({
+        mapSearchQuery,
+        line1,
+        line2,
+        landmark,
+        city: pincodeResult?.serviceable ? pincodeResult.city : "Kolkata",
+        pincode,
+      }),
       city: pincodeResult?.serviceable ? pincodeResult.city : "Kolkata",
       state: effectiveStateName ?? "West Bengal",
       stateCode: effectiveStateCode || WEST_BENGAL_CODE,
@@ -345,7 +378,13 @@ export function CheckoutPage() {
               line1: line1.trim(),
               line2: line2.trim() || null,
               landmark: landmark.trim() || null,
-              mapSearchQuery: mapSearchQuery.trim() || null,
+              mapSearchQuery: riderSearchQuery({
+                mapSearchQuery,
+                line1,
+                line2,
+                landmark,
+                pincode,
+              }),
               pincode,
               city: pincodeResult?.serviceable ? pincodeResult.city : null,
               area: pincodeResult?.serviceable ? pincodeResult.area : null,
@@ -361,7 +400,13 @@ export function CheckoutPage() {
               line1: billLine1.trim(),
               line2: billLine2.trim() || null,
               landmark: billLandmark.trim() || null,
-              mapSearchQuery: billMapSearchQuery.trim() || null,
+              mapSearchQuery: riderSearchQuery({
+                mapSearchQuery: billMapSearchQuery,
+                line1: billLine1,
+                line2: billLine2,
+                landmark: billLandmark,
+                pincode: billPincode,
+              }),
               pincode: billPincode,
               city: null,
               area: null,
@@ -624,15 +669,17 @@ export function CheckoutPage() {
 
                   <Field
                     label="Find your address"
-                    required
+                    required={deliverySearch.searchRequired}
                     error={errors.mapSearchQuery}
-                    hint="Search a building, society, or nearby landmark for riders (Uber / Rapido). Flat / house details stay editable in the fields below."
                     className="sm:col-span-2"
                   >
                     <AddressPlacesSearch
                       value={mapSearchQuery}
                       onChange={setMapSearchQuery}
+                      onStatusChange={deliverySearch.onStatusChange}
+                      onNeedManual={deliverySearch.onNeedManual}
                       onPlaceSelect={(place) => {
+                        deliverySearch.onPlacePicked();
                         if (place.line1) setLine1(place.line1);
                         if (place.city) setLine2(place.city);
                         if (place.pincode) setPincode(place.pincode);
@@ -640,6 +687,8 @@ export function CheckoutPage() {
                       }}
                     />
                   </Field>
+                  {showDeliveryManual && (
+                    <>
                   <Field label="Pincode" required error={errors.pincode} className="sm:col-span-2">
                     <div className="flex items-center gap-3">
                       <Input
@@ -693,6 +742,8 @@ export function CheckoutPage() {
                     >
                       <StateSelect value={stateCode} onChange={setStateCode} />
                     </Field>
+                  )}
+                    </>
                   )}
 
                   {user && (
@@ -750,15 +801,17 @@ export function CheckoutPage() {
                     <div className="mt-5 grid gap-4 sm:grid-cols-2">
                       <Field
                         label="Find your address"
-                        required
+                        required={deliverySearch.searchRequired}
                         error={errors.mapSearchQuery}
-                        hint="Search a building, society, or nearby landmark for riders (Uber / Rapido). Flat / house details stay editable in the fields below."
                         className="sm:col-span-2"
                       >
                         <AddressPlacesSearch
                           value={mapSearchQuery}
                           onChange={setMapSearchQuery}
+                          onStatusChange={deliverySearch.onStatusChange}
+                          onNeedManual={deliverySearch.onNeedManual}
                           onPlaceSelect={(place) => {
+                            deliverySearch.onPlacePicked();
                             if (place.line1) setLine1(place.line1);
                             if (place.city) setLine2(place.city);
                             if (place.pincode) setPincode(place.pincode);
@@ -767,6 +820,8 @@ export function CheckoutPage() {
                         />
                       </Field>
 
+                      {showDeliveryManual && (
+                        <>
                       <Field
                         label="Pincode"
                         required
@@ -829,6 +884,8 @@ export function CheckoutPage() {
                           <StateSelect value={stateCode} onChange={setStateCode} />
                         </Field>
                       )}
+                        </>
+                      )}
                     </div>
 
                     {submitError && (
@@ -881,14 +938,17 @@ export function CheckoutPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field
                     label="Find billing address"
-                    required
+                    required={billingSearch.searchRequired}
                     error={errors.billMapSearchQuery}
                     className="sm:col-span-2"
                   >
                     <AddressPlacesSearch
                       value={billMapSearchQuery}
                       onChange={setBillMapSearchQuery}
+                      onStatusChange={billingSearch.onStatusChange}
+                      onNeedManual={billingSearch.onNeedManual}
                       onPlaceSelect={(place) => {
+                        billingSearch.onPlacePicked();
                         if (place.line1) setBillLine1(place.line1);
                         if (place.city) setBillLine2(place.city);
                         if (place.pincode) setBillPincode(place.pincode);
@@ -896,6 +956,8 @@ export function CheckoutPage() {
                       }}
                     />
                   </Field>
+                  {showBillingManual && (
+                    <>
                   <Field
                     label="Pincode"
                     required
@@ -940,6 +1002,8 @@ export function CheckoutPage() {
                     <Field label="State" required error={errors.billStateCode}>
                       <StateSelect value={billStateCode} onChange={setBillStateCode} />
                     </Field>
+                  )}
+                    </>
                   )}
                 </div>
               )}

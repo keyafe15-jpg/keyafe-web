@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { AddressPlacesSearch } from "@/components/address/AddressPlacesSearch";
+import { useAddressSearchFlow } from "@/components/address/useAddressSearchFlow";
+import { riderSearchQuery } from "@keyafe/shared";
 import { useAuth } from "@/store/auth";
 import { useSavedAddresses, type SavedAddress } from "@/store/addresses";
 
@@ -34,6 +36,9 @@ export function SavedAddressesPage() {
     pincode: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const addressSearch = useAddressSearchFlow();
+  const showManual =
+    addressSearch.showManual || Boolean(errors.line1 || errors.pincode || errors.city);
 
   const validateForm = () => {
     const nextErrors: Record<string, string> = {};
@@ -44,11 +49,11 @@ export function SavedAddressesPage() {
     if (!form.phone.trim()) {
       nextErrors.phone = "Phone number is required";
     }
+    if (addressSearch.searchRequired && form.mapSearchQuery.trim().length < 3) {
+      nextErrors.mapSearchQuery = "Type a place the rider can search (at least 3 characters)";
+    }
     if (!form.line1.trim()) {
       nextErrors.line1 = "Address line 1 is required";
-    }
-    if (!form.mapSearchQuery.trim() || form.mapSearchQuery.trim().length < 3) {
-      nextErrors.mapSearchQuery = "Rapido search text is required";
     }
     if (!form.city.trim()) {
       nextErrors.city = "City is required";
@@ -74,6 +79,7 @@ export function SavedAddressesPage() {
 
     void addAddress({
       ...form,
+      mapSearchQuery: riderSearchQuery(form),
       id: crypto.randomUUID(),
       isDefault: addresses.length === 0,
     });
@@ -92,6 +98,7 @@ export function SavedAddressesPage() {
       pincode: "",
     });
     setErrors({});
+    addressSearch.reset();
   };
 
   if (!user) {
@@ -191,6 +198,11 @@ export function SavedAddressesPage() {
             <div>
               <label className="mb-1 block text-xs font-medium tracking-wide text-ink-500 uppercase">
                 Find your address
+                {addressSearch.searchRequired && (
+                  <span aria-hidden="true" className="ml-1 text-brand-500">
+                    *
+                  </span>
+                )}
               </label>
               <AddressPlacesSearch
                 value={form.mapSearchQuery}
@@ -198,7 +210,10 @@ export function SavedAddressesPage() {
                   setForm((prev) => ({ ...prev, mapSearchQuery }));
                   setErrors((prev) => ({ ...prev, mapSearchQuery: "" }));
                 }}
+                onStatusChange={addressSearch.onStatusChange}
+                onNeedManual={addressSearch.onNeedManual}
                 onPlaceSelect={(place) => {
+                  addressSearch.onPlacePicked();
                   setForm((prev) => ({
                     ...prev,
                     mapSearchQuery: place.mapSearchQuery,
@@ -226,6 +241,8 @@ export function SavedAddressesPage() {
               )}
             </div>
 
+            {showManual && (
+              <>
             <div>
               <label className="mb-1 block text-xs font-medium tracking-wide text-ink-500 uppercase">
                 Address line 1
@@ -294,6 +311,8 @@ export function SavedAddressesPage() {
                 {errors.pincode && <p className="mt-1 text-xs text-red-600">{errors.pincode}</p>}
               </div>
             </div>
+              </>
+            )}
 
             <button
               type="submit"
