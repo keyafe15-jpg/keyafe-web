@@ -466,12 +466,12 @@ export async function placeOrderFromLink(token: string, input: PlaceOrderLinkInp
     throw HttpError.badRequest("This order link has no items");
   }
 
-  // Reject past dates (mirrors createOrder guard).
   const dt = new Date(input.deliveryDate);
-  if (Number.isNaN(dt.getTime()) || dt.getTime() < istToday().getTime()) {
-    throw HttpError.badRequest("Delivery date is in the past. Please pick a fresh date.");
+  if (Number.isNaN(dt.getTime())) {
+    throw HttpError.badRequest("Invalid delivery date");
   }
-  await assertKitchenOpenOn(input.deliveryDate);
+  const isPastOrder = dt.getTime() < istToday().getTime();
+  if (!isPastOrder) await assertKitchenOpenOn(input.deliveryDate);
 
   if (input.fulfillment === "DELIVERY" && !input.deliveryAddress) {
     throw HttpError.badRequest("Delivery address is required for delivery orders");

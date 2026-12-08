@@ -29,12 +29,6 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PINCODE_RE = /^\d{6}$/;
 const RIDER_SEARCH_ERROR = "Type a place the rider can search (at least 3 characters)";
 
-function todayIso() {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 export function OrderLinkPage() {
   const { token = "" } = useParams<{ token: string }>();
   const { data: link, isLoading, isError, error } = useOrderLink(token);
@@ -495,7 +489,6 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
               <input
                 type="date"
                 value={date}
-                min={todayIso()}
                 onChange={(e) => setDate(e.target.value)}
                 className="w-full min-w-0 max-w-full rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
               />

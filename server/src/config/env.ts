@@ -47,15 +47,17 @@ const envSchema = z.object({
   VAPID_PRIVATE_KEY: z.string().optional(),
   VAPID_SUBJECT: z.string().default("mailto:admin@keyafe.in"),
 
-  // WhatsApp Cloud API (Meta). Leave blank until the bakery number is connected;
-  // sends then only log. WHATSAPP_STAFF_TO is comma-separated E.164-ish
-  // numbers (e.g. 919330048665) that receive staff alerts.
+  // WhatsApp via MSG91. Configured when MSG91_AUTH_KEY + MSG91_WHATSAPP_NUMBER
+  // (integrated sender, digits only e.g. 917003416278). WHATSAPP_STAFF_TO is
+  // comma-separated mobiles for 2 staff plus owners (same people as call alerts).
   WHATSAPP_ACCESS_TOKEN: z.string().optional(),
   WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
   WHATSAPP_STAFF_TO: z.string().optional(),
-  WHATSAPP_TEMPLATE_LANG: z.string().default("en_US"),
+  WHATSAPP_TEMPLATE_LANG: z.string().default("en"),
+  WHATSAPP_TPL_CONFIRM_LANG: z.string().default("en_US"),
   WHATSAPP_TPL_ORDER_CONFIRM: z.string().default("keyafe_order_confirmation"),
-  WHATSAPP_TPL_NEW_ORDER_STAFF: z.string().default("keyafe_new_order_staff"),
+  // Until keyafe_new_order_staff is approved, reuse the customer confirmation template.
+  WHATSAPP_TPL_NEW_ORDER_STAFF: z.string().default("keyafe_order_confirmation"),
   WHATSAPP_TPL_OUT_FOR_DELIVERY: z.string().default("keyafe_out_for_delivery"),
   WHATSAPP_TPL_DELIVERED: z.string().default("keyafe_order_delivered"),
   WHATSAPP_TPL_CANCELLED: z.string().default("keyafe_order_cancelled"),
@@ -67,6 +69,9 @@ const envSchema = z.object({
   MSG91_AUTH_KEY: z.string().optional(),
   MSG91_SENDER_ID: z.string().optional(),
   MSG91_OTP_TEMPLATE_ID: z.string().optional(),
+  /** Integrated WhatsApp number in MSG91 (country code + number, no plus). */
+  MSG91_WHATSAPP_NUMBER: z.string().optional(),
+  MSG91_WHATSAPP_NAMESPACE: z.string().optional(),
 
   // Cashfree Payment Gateway. Online payment is offered only when both keys are
   // set; the secret also signs webhooks. Use sandbox keys until go-live.
