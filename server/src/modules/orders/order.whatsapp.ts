@@ -117,15 +117,11 @@ async function sendStaffNewOrderWhatsApp(order: OrderForWhatsApp, extraStaff: st
     logger.warn({ orderId: order.id }, "whatsapp staff skipped — no staff number");
     return;
   }
-  const template = env.WHATSAPP_TPL_NEW_ORDER_STAFF;
-  const usingConfirm = template === env.WHATSAPP_TPL_ORDER_CONFIRM;
   await sendWhatsAppTemplate({
     to,
-    template,
-    bodyParams: usingConfirm
-      ? ["team", order.orderNumber]
-      : [order.orderNumber, staffKitchenBody(order)],
-    buttonUrlSuffix: usingConfirm ? customerViewOrderSuffix(order) : order.orderNumber,
+    template: env.WHATSAPP_TPL_NEW_ORDER_STAFF,
+    bodyParams: [order.orderNumber, staffKitchenBody(order)],
+    buttonUrlSuffix: order.orderNumber,
   });
 }
 

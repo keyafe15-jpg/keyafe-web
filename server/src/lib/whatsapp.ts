@@ -42,7 +42,12 @@ function integratedNumber(): string {
 }
 
 function templateLanguage(template: string): string {
-  if (template === env.WHATSAPP_TPL_ORDER_CONFIRM) return env.WHATSAPP_TPL_CONFIRM_LANG;
+  if (
+    template === env.WHATSAPP_TPL_ORDER_CONFIRM ||
+    template === "keyafe_order_confirmation"
+  ) {
+    return env.WHATSAPP_TPL_CONFIRM_LANG;
+  }
   return env.WHATSAPP_TEMPLATE_LANG;
 }
 

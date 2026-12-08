@@ -56,8 +56,7 @@ const envSchema = z.object({
   WHATSAPP_TEMPLATE_LANG: z.string().default("en"),
   WHATSAPP_TPL_CONFIRM_LANG: z.string().default("en_US"),
   WHATSAPP_TPL_ORDER_CONFIRM: z.string().default("keyafe_order_confirmation"),
-  // Until keyafe_new_order_staff is approved, reuse the customer confirmation template.
-  WHATSAPP_TPL_NEW_ORDER_STAFF: z.string().default("keyafe_order_confirmation"),
+  WHATSAPP_TPL_NEW_ORDER_STAFF: z.string().default("keyafe_new_order_staff"),
   WHATSAPP_TPL_OUT_FOR_DELIVERY: z.string().default("keyafe_out_for_delivery"),
   WHATSAPP_TPL_DELIVERED: z.string().default("keyafe_order_delivered"),
   WHATSAPP_TPL_CANCELLED: z.string().default("keyafe_order_cancelled"),
