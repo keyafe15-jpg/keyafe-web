@@ -462,7 +462,7 @@ function PdpContent({ product }: { product: ProductDetail }) {
             </div>
           ) : null}
 
-          {(product.template === "CAKE" || product.supportsMessageOnCake) && (
+          {product.template === "CAKE" && (
             <div>
               <label className="mb-1 block text-xs font-medium tracking-wide text-ink-500 uppercase">
                 {PRODUCT_COPY.labels.messageOnCake}
@@ -482,7 +482,7 @@ function PdpContent({ product }: { product: ProductDetail }) {
             </div>
           )}
 
-          {addons.length > 0 && (
+          {product.template === "CAKE" && addons.length > 0 && (
             <AddonsPicker
               addons={addons}
               selected={addonIds}
@@ -1044,7 +1044,6 @@ function ConfiguredPdp({ product }: { product: ProductDetail }) {
   const [sizeId, setSizeId] = useState<string | null>(defaultSize?.id ?? null);
   const [crustId, setCrustId] = useState<string | null>(defaultCrust?.id ?? null);
   const [toppingIds, setToppingIds] = useState<Set<string>>(new Set());
-  const [addonIds, setAddonIds] = useState<Set<string>>(new Set());
   const [fulfillment, setFulfillment] = useState<Fulfillment>("delivery");
   const [pincodeResult, setPincodeResult] = useState<PincodeCheckResult | null>(null);
   const [date, setDate] = useState("");
@@ -1063,16 +1062,13 @@ function ConfiguredPdp({ product }: { product: ProductDetail }) {
     [crustGroup, crustId],
   );
   const pickedToppings = product.toppings.filter((t) => toppingIds.has(t.id));
-  const addons = product.addons ?? [];
-  const pickedAddons = addons.filter((a) => addonIds.has(a.id));
 
   const basePrice = Number(product.basePrice);
   const sizePrice = pickedSize ? Number(pickedSize.price) : basePrice;
   const crustDelta = pickedCrust ? Number(pickedCrust.price) : 0;
   const toppingsDelta = pickedToppings.reduce((s, t) => s + Number(t.priceDelta), 0);
-  const addonsDelta = pickedAddons.reduce((s, a) => s + Number(a.priceDelta), 0);
   const factor = product.priceFactor;
-  const extras = toppingsDelta + addonsDelta + slotSurcharge;
+  const extras = toppingsDelta + slotSurcharge;
   // Size and crust are discounted separately so the total matches the chips.
   const unitPrice = applyFactor(sizePrice, factor) + applyFactor(crustDelta, factor) + extras;
   const originalUnitPrice = factor ? sizePrice + crustDelta + extras : null;
@@ -1124,8 +1120,6 @@ function ConfiguredPdp({ product }: { product: ProductDetail }) {
           .join(", ")}`,
       );
     }
-    const addonNotes = composeAddonNotes(pickedAddons);
-    if (addonNotes) parts.push(addonNotes);
     const composed = parts.join(" · ");
     if (instructions.trim() && composed) return `${composed}\n${instructions.trim()}`;
     if (instructions.trim()) return instructions.trim();
@@ -1317,18 +1311,6 @@ function ConfiguredPdp({ product }: { product: ProductDetail }) {
               items={condiments}
               selected={toppingIds}
               onToggle={toggleTopping}
-            />
-          )}
-
-          {addons.length > 0 && (
-            <AddonsPicker
-              addons={addons}
-              selected={addonIds}
-              onToggle={(id) => {
-                const next = new Set(addonIds);
-                next.has(id) ? next.delete(id) : next.add(id);
-                setAddonIds(next);
-              }}
             />
           )}
 

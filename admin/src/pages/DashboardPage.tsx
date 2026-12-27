@@ -224,10 +224,21 @@ export function DashboardPage() {
   const outstanding = collections.data?.outstandingAllTime;
   const collectedPct =
     money && money.sales > 0 ? Math.round((money.received / money.sales) * 100) : null;
+  const payoutHint = (() => {
+    const p = money?.payouts;
+    if (!p?.sales) return null;
+    const bits = [
+      p.byPlatform.SWIGGY ? `Swiggy ${formatINR(p.byPlatform.SWIGGY)}` : null,
+      p.byPlatform.ZOMATO ? `Zomato ${formatINR(p.byPlatform.ZOMATO)}` : null,
+      p.byPlatform.OTHER ? `other payouts ${formatINR(p.byPlatform.OTHER)}` : null,
+    ].filter(Boolean);
+    return bits.length ? bits.join(" · ") : `payouts ${formatINR(p.sales)}`;
+  })();
   const includes = (stall: number | undefined, breakfast: number | undefined) =>
     [
       stall ? `stall ${formatINR(stall)}` : null,
       breakfast ? `breakfast ${formatINR(breakfast)}` : null,
+      payoutHint,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -376,7 +387,9 @@ export function DashboardPage() {
         ) : (
           <p className="text-sm text-slate-500">
             <span className="font-medium text-slate-800">{range.label}</span>
-            {canReadExpenses ? " · sales by delivery · expenses by shop date" : " · by delivery date"}
+            {canReadExpenses
+              ? " · sales by delivery · expenses by shop date"
+              : " · by delivery date"}
           </p>
         )}
       </div>
@@ -447,9 +460,7 @@ export function DashboardPage() {
           shown={isShown("pending")}
           onToggleShow={() => toggleShown("pending")}
           onClick={
-            isShown("pending") &&
-            money &&
-            (money.pendingOrders > 0 || money.breakfast.unbilled > 0)
+            isShown("pending") && money && (money.pendingOrders > 0 || money.breakfast.unbilled > 0)
               ? () =>
                   setDrawer({
                     scope: { from, to },
@@ -461,13 +472,13 @@ export function DashboardPage() {
         {canReadExpenses && (
           <MoneyCard
             label="Expenses"
-            value={expenses.data ? (isShown("expenses") ? formatINR(expenses.data.total) : MASK) : "—"}
+            value={
+              expenses.data ? (isShown("expenses") ? formatINR(expenses.data.total) : MASK) : "—"
+            }
             hint={
               expenses.data
                 ? [
-                    expenses.data.count
-                      ? `${expenses.data.count} in books`
-                      : "Nothing logged",
+                    expenses.data.count ? `${expenses.data.count} in books` : "Nothing logged",
                     isShown("expenses") && expenses.data.buys
                       ? `buys ${formatINR(expenses.data.buys)}`
                       : null,

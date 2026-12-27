@@ -5,6 +5,7 @@ import { HttpError } from "../../utils/httpError.js";
 import { calendarRange, type CalendarRange } from "../../lib/calendarDay.js";
 import { getStallTotals, listOpenDues } from "../stalls/stall.service.js";
 import { getBreakfastTotals, listUnbilledBreakfast } from "../stalls/stall.breakfast.js";
+import { getPlatformPayoutTotals } from "../finance/payout.service.js";
 import { orderMoney } from "./credit-note.service.js";
 
 // Money owed vs collected, bucketed by delivery date. An order belongs to the
@@ -138,26 +139,29 @@ function summarise(orders: CollectionOrder[]) {
 }
 
 export async function getCollectionsSummary(range: Range) {
-  const [inRange, allTime, stall, stallDues, breakfast, unbilledBreakfast] = await Promise.all([
-    loadOrders(range),
-    loadOrders(null),
-    getStallTotals(range),
-    listOpenDues(),
-    getBreakfastTotals(range),
-    listUnbilledBreakfast(null),
-  ]);
+  const [inRange, allTime, stall, stallDues, breakfast, unbilledBreakfast, payouts] =
+    await Promise.all([
+      loadOrders(range),
+      loadOrders(null),
+      getStallTotals(range),
+      listOpenDues(),
+      getBreakfastTotals(range),
+      listUnbilledBreakfast(null),
+      getPlatformPayoutTotals(range),
+    ]);
   const owing = allTime.filter((o) => o.pending > 0);
   // Breakfast bills are counted per breakfast day in `breakfast`, not on the bill's dates.
   const orders = summarise(inRange.filter((o) => o.source !== "STALL_BILL"));
   return {
     range: {
       ...orders,
-      sales: roundMoney(orders.sales + stall.sales + breakfast.sales),
-      received: roundMoney(orders.received + stall.received + breakfast.received),
+      sales: roundMoney(orders.sales + stall.sales + breakfast.sales + payouts.sales),
+      received: roundMoney(orders.received + stall.received + breakfast.received + payouts.sales),
       pending: roundMoney(orders.pending + stall.due + breakfast.pending),
       pendingOrders: inRange.filter((o) => o.pending > 0).length,
       stall,
       breakfast,
+      payouts,
     },
     outstandingAllTime: {
       pending: roundMoney(owing.reduce((sum, o) => sum + o.pending, 0)),

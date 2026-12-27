@@ -53,14 +53,19 @@ export function composeAddonNotes(
   return [...groups.entries()].map(([group, names]) => `${group}: ${names.join(", ")}`).join(" · ");
 }
 
+function allowsCakeExtras(item: OrderItemDraft): boolean {
+  return item.kind !== "CUSTOM" || item.customTemplate === "CAKE";
+}
+
 export function composeLineNotes(
   item: OrderItemDraft,
   allToppings: AdminTopping[],
   allAddons: AdminAddon[],
 ): string | null {
-  const parts = [composePizzaNotes(item, allToppings), composeAddonNotes(item, allAddons)].filter(
-    (p): p is string => Boolean(p),
-  );
+  const parts = [
+    composePizzaNotes(item, allToppings),
+    allowsCakeExtras(item) ? composeAddonNotes(item, allAddons) : null,
+  ].filter((p): p is string => Boolean(p));
   return parts.length ? parts.join(" · ") : null;
 }
 
@@ -116,7 +121,8 @@ export function toOrderLinkItemPayload(
   allAddons: AdminAddon[] = [],
 ): OrderLinkItemPayload {
   const lineNotes = composeLineNotes(item, allToppings, allAddons);
-  const messageHint = mergeInstructions(lineNotes, item.messageOnCake.trim() || "");
+  const cakeMessage = allowsCakeExtras(item) ? item.messageOnCake.trim() : "";
+  const messageHint = mergeInstructions(lineNotes, cakeMessage);
 
   return {
     kind: item.kind,
@@ -132,7 +138,7 @@ export function toOrderLinkItemPayload(
     description: customDescription(item),
     customTemplate: item.kind === "CUSTOM" ? item.customTemplate : null,
     unitPrice: Number(item.unitPrice),
-    addonIds: item.addonSelections,
+    addonIds: allowsCakeExtras(item) ? item.addonSelections : [],
     qty: Number(item.qty) || 1,
   };
 }
@@ -154,7 +160,7 @@ export function toEditOrderItemPayload(
     flavourName: resolveFlavourName(item, flavours),
     referenceImageUrl: referenceImageUrls[0] ?? null,
     referenceImageUrls,
-    messageOnCake: item.messageOnCake.trim() || null,
+    messageOnCake: allowsCakeExtras(item) ? item.messageOnCake.trim() || null : null,
     instructions: mergeInstructions(lineNotes, item.instructions),
     description: item.kind === "CUSTOM" ? item.description.trim() || null : null,
     unitPrice: Number(item.unitPrice) || 0,
@@ -181,7 +187,7 @@ export function toOfflineOrderItemPayload(
     flavourName: resolveFlavourName(item, flavours),
     referenceImageUrl: referenceImageUrls[0] ?? null,
     referenceImageUrls,
-    messageOnCake: item.messageOnCake.trim() || null,
+    messageOnCake: allowsCakeExtras(item) ? item.messageOnCake.trim() || null : null,
     instructions: mergeInstructions(lineNotes, item.instructions),
     description: customDescription(item),
     unitPrice: Number(item.unitPrice),

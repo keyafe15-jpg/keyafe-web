@@ -78,6 +78,7 @@ model User {
   productReviews      ProductReview[]
   createdPurchases    Purchase[]           @relation("PurchaseCreatedBy")
   createdExpenses     Expense[]            @relation("ExpenseCreatedBy")
+  createdPayouts      PlatformPayout[]     @relation("PlatformPayoutCreatedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

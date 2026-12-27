@@ -33,6 +33,12 @@ enum VendorChannel {
   ONLINE
 }
 
+enum PayoutPlatform {
+  SWIGGY
+  ZOMATO
+  OTHER
+}
+
 model Vendor {
   id          String        @id @default(cuid())
   name        String
@@ -211,4 +217,32 @@ model Expense {
   @@index([categoryId, date])
   @@index([purpose, date])
   @@index([vendorId])
+}
+
+/// Weekly Swiggy / Zomato (etc.) settlement logged by hand — no platform API.
+/// `payoutDate` is the shop day the money landed; that day is what counts in sales.
+model PlatformPayout {
+  id              String          @id @default(cuid())
+  platform        PayoutPlatform
+  /// Midnight UTC of the IST shop day the payout landed.
+  payoutDate      DateTime        @db.Date
+  amount          Decimal         @db.Decimal(10, 2)
+  /// Cloud kitchen / brand on the aggregator, e.g. Keyafe.
+  companyName     String
+  /// Outlet ID on Swiggy / Zomato.
+  restaurantId    String
+  /// Optional week this payout covers.
+  periodFrom      DateTime?       @db.Date
+  periodTo        DateTime?       @db.Date
+  notes           String?
+  createdByUserId String
+  createdBy       User            @relation("PlatformPayoutCreatedBy", fields: [createdByUserId], references: [id])
+  voidedAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([payoutDate])
+  @@index([platform, payoutDate])
+  @@index([companyName])
 }

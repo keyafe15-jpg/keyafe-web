@@ -186,7 +186,9 @@ export function OrderItemRow({
     onPatch({
       ...(frozen
         ? {}
-        : { unitPrice: applyFactor(optionUnitPrice(base, picked, sizePriceMode), factor).toFixed(0) }),
+        : {
+            unitPrice: applyFactor(optionUnitPrice(base, picked, sizePriceMode), factor).toFixed(0),
+          }),
       sizeLabel: picked.label,
       sizeGrams: picked.weightGrams ? String(picked.weightGrams) : "",
     });
@@ -393,7 +395,14 @@ export function OrderItemRow({
       customPounds: gramsToPoundsInput(match.grams),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [soldByPound, isCustomCake, catalogCakeSizes, customCakeSizes, item.sizeGrams, item.cakeSizeId]);
+  }, [
+    soldByPound,
+    isCustomCake,
+    catalogCakeSizes,
+    customCakeSizes,
+    item.sizeGrams,
+    item.cakeSizeId,
+  ]);
 
   // Custom pizza — sync size label from preset or free text.
   useEffect(() => {
@@ -601,10 +610,9 @@ export function OrderItemRow({
     item.kind === "CATALOG" && item.productId
       ? (selectedProduct?.images[0] ?? productDetail?.images?.[0] ?? null)
       : null;
-  const summaryImages = [
-    ...(productImage ? [productImage] : []),
-    ...item.keptImageUrls,
-  ].filter((url, i, all) => all.indexOf(url) === i);
+  const summaryImages = [...(productImage ? [productImage] : []), ...item.keptImageUrls].filter(
+    (url, i, all) => all.indexOf(url) === i,
+  );
 
   if (isExtraChargeItem(item)) {
     const reason = item.description.trim();
@@ -618,17 +626,19 @@ export function OrderItemRow({
               onClick={() => onPatch({ expanded: true })}
               className="min-w-0 flex-1 text-left"
             >
-              <p className="text-sm font-medium leading-snug text-slate-900">
+              <p className="text-sm leading-snug font-medium text-slate-900">
                 Extra charge
                 <span className="ml-1.5 text-[11px] font-normal text-slate-400">#{index + 1}</span>
               </p>
               {reason ? (
-                <p className="mt-0.5 text-[12px] leading-snug break-words text-slate-600">{reason}</p>
+                <p className="mt-0.5 text-[12px] leading-snug break-words text-slate-600">
+                  {reason}
+                </p>
               ) : (
                 <p className="mt-0.5 text-[12px] text-slate-400">Add a reason</p>
               )}
             </button>
-            <p className="shrink-0 pt-0.5 text-sm font-semibold tabular-nums text-slate-900">
+            <p className="shrink-0 pt-0.5 text-sm font-semibold text-slate-900 tabular-nums">
               {charge > 0 ? `₹${charge.toFixed(charge % 1 ? 2 : 0)}` : "—"}
             </p>
             <div className="-mr-1 flex">
@@ -664,7 +674,7 @@ export function OrderItemRow({
           <button
             type="button"
             onClick={() => onPatch({ expanded: false })}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50"
+            className="hover:bg-brand-50 inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-brand-700"
           >
             <Check className="h-3.5 w-3.5" />
             Done
@@ -771,7 +781,7 @@ export function OrderItemRow({
         <button
           type="button"
           onClick={() => onPatch({ expanded: false })}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-brand-700 hover:bg-brand-50"
+          className="hover:bg-brand-50 inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-brand-700"
         >
           <Check className="h-3.5 w-3.5" />
           Done
@@ -865,9 +875,7 @@ export function OrderItemRow({
                 <Field label="Product" required>
                   <SearchableSelect
                     value={item.productId}
-                    onChange={(productId) =>
-                      userPatch({ productId, ...resetCatalogProductPick() })
-                    }
+                    onChange={(productId) => userPatch({ productId, ...resetCatalogProductPick() })}
                     searchPlaceholder="Search products…"
                     placeholder="— Pick product —"
                     options={catalogPicker.productOptions(item.catalogCategoryId)}
@@ -964,7 +972,9 @@ export function OrderItemRow({
           <Field
             label="Name"
             required
-            hint={item.kind === "CATALOG" ? "Overrides the product name if you type one" : undefined}
+            hint={
+              item.kind === "CATALOG" ? "Overrides the product name if you type one" : undefined
+            }
             className={item.kind === "CUSTOM" ? customSpan[8] : undefined}
           >
             <input
@@ -1029,7 +1039,9 @@ export function OrderItemRow({
               <Field
                 label="Price"
                 required
-                className={customSpan[customMeasure === "POUNDS" ? 5 : customMeasure === "SIZE" ? 4 : 8]}
+                className={
+                  customSpan[customMeasure === "POUNDS" ? 5 : customMeasure === "SIZE" ? 4 : 8]
+                }
               >
                 <input
                   type="text"
@@ -1245,7 +1257,7 @@ export function OrderItemRow({
           </div>
         )}
 
-        {item.kind === "CATALOG" && catalogAddons.length > 0 && (
+        {item.kind === "CATALOG" && isCakeCatalog && catalogAddons.length > 0 && (
           <div className="mt-3">
             <AddonsPanel
               key={item.productId}
@@ -1481,7 +1493,7 @@ export function OrderItemRow({
           </div>
         )}
 
-        {item.kind === "CUSTOM" && (
+        {item.kind === "CUSTOM" && isCustomCake && (
           <div className="mt-3">
             {customAddons.length > 0 ? (
               <AddonsPanel
@@ -1571,10 +1583,7 @@ const TEMPLATE_LABEL: Record<OrderItemDraft["customTemplate"], string> = {
   OTHER: "Other",
 };
 
-function optionIdByLabel(
-  options: Array<{ id?: string; label: string }>,
-  label: string,
-): string {
+function optionIdByLabel(options: Array<{ id?: string; label: string }>, label: string): string {
   const needle = label.trim().toLowerCase();
   if (!needle) return "";
   return options.find((o) => o.label.trim().toLowerCase() === needle)?.id ?? "";

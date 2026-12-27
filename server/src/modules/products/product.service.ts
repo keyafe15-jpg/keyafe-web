@@ -1027,7 +1027,10 @@ export async function getPublicProductBySlug(slug: string) {
     : [];
 
   const { categoryLinks, addons: attachedAddons, flavors, ...rest } = product;
-  const categoryAddons = await addonsDefaultedToCategories(categoryLinks.map((l) => l.category.id));
+  const isCake = product.template === "CAKE";
+  const categoryAddons = isCake
+    ? await addonsDefaultedToCategories(categoryLinks.map((l) => l.category.id))
+    : [];
   const factor = priceFactor(
     actualStartingPrice(
       product.basePrice,
@@ -1042,7 +1045,7 @@ export async function getPublicProductBySlug(slug: string) {
     discountedPrice: factor ? product.discountedPrice : null,
     priceFactor: factor,
     categories: categoryLinks.map((l) => l.category),
-    addons: mergeAddonsById(attachedAddons, categoryAddons),
+    addons: isCake ? mergeAddonsById(attachedAddons, categoryAddons) : [],
     sizes,
   };
 }
@@ -1109,18 +1112,17 @@ export async function createProduct(input: CreateProductInput) {
   const product = await prisma.product.create({
     data: {
       ...productData,
-      ...cakeCustomization(
-        input.template,
-        productData.isSpicy,
-        productData.supportsMessageOnCake,
-      ),
+      ...cakeCustomization(input.template, productData.isSpicy, productData.supportsMessageOnCake),
       categoryLinks: {
         create: uniqueCategoryIds.map((categoryId) => ({ categoryId })),
       },
       flavors: flavorIds.length ? { connect: flavorIds.map((id) => ({ id })) } : undefined,
       tags: tagIds.length ? { connect: tagIds.map((id) => ({ id })) } : undefined,
       toppings: toppingIds?.length ? { connect: toppingIds.map((id) => ({ id })) } : undefined,
-      addons: addonIds?.length ? { connect: addonIds.map((id) => ({ id })) } : undefined,
+      addons:
+        input.template === "CAKE" && addonIds?.length
+          ? { connect: addonIds.map((id) => ({ id })) }
+          : undefined,
     },
     select: {
       id: true,
@@ -1635,9 +1637,10 @@ export async function getAdminProductById(id: string) {
     ...rest
   } = product;
 
-  const categoryAddonIds = (
-    await addonsDefaultedToCategories(categoryLinks.map((l) => l.category.id))
-  ).map((a) => a.id);
+  const isCake = rest.template === "CAKE";
+  const categoryAddonIds = isCake
+    ? (await addonsDefaultedToCategories(categoryLinks.map((l) => l.category.id))).map((a) => a.id)
+    : [];
   const discountedPrice = rest.discountedPrice != null ? Number(rest.discountedPrice) : null;
 
   return {
@@ -1650,7 +1653,7 @@ export async function getAdminProductById(id: string) {
     tagIds: tags.map((t) => t.id),
     toppingIds: toppings.map((t) => t.id),
     addonIds: addons.map((a) => a.id),
-    offeredAddonIds: [...new Set([...addons.map((a) => a.id), ...categoryAddonIds])],
+    offeredAddonIds: isCake ? [...new Set([...addons.map((a) => a.id), ...categoryAddonIds])] : [],
     optionGroups,
     sizeOptions: sizeGroup?.options ?? [],
     crustOptions: crustGroup?.options ?? [],
@@ -1731,7 +1734,9 @@ export async function updateProduct(id: string, input: UpdateProductInput) {
       ...(toppingIds !== undefined
         ? { toppings: { set: toppingIds.map((tid) => ({ id: tid })) } }
         : {}),
-      ...(addonIds !== undefined ? { addons: { set: addonIds.map((aid) => ({ id: aid })) } } : {}),
+      ...(addonIds !== undefined
+        ? { addons: { set: template === "CAKE" ? addonIds.map((aid) => ({ id: aid })) : [] } }
+        : {}),
     },
     select: {
       id: true,

@@ -19,6 +19,7 @@ import {
   Settings,
   Handshake,
   Wallet,
+  Banknote,
   ShoppingBasket,
   BookOpen,
   FileText,
@@ -98,6 +99,12 @@ export const ADMIN_NAV: AdminNavGroup[] = [
         to: "/expenses",
         label: "Expenses",
         icon: Wallet,
+        requiresPermission: "expenses.read",
+      },
+      {
+        to: "/payouts",
+        label: "Payouts",
+        icon: Banknote,
         requiresPermission: "expenses.read",
       },
       {

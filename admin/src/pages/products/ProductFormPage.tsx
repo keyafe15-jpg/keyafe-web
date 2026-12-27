@@ -154,7 +154,9 @@ export function ProductFormPage() {
   const [toppingIds, setToppingIds] = useState<Set<string>>(
     () => new Set(initialDraft?.toppingIds ?? []),
   );
-  const [addonIds, setAddonIds] = useState<Set<string>>(() => new Set(initialDraft?.addonIds ?? []));
+  const [addonIds, setAddonIds] = useState<Set<string>>(
+    () => new Set(initialDraft?.addonIds ?? []),
+  );
   const [sizeOptions, setSizeOptions] = useState<ProductOptionInput[]>(
     initialDraft?.sizeOptions ?? [],
   );
@@ -274,8 +276,7 @@ export function ProductFormPage() {
 
   const formValues = watch();
   const schemaReady = formSchema.safeParse(formValues).success;
-  const pizzaSizesReady =
-    template !== "PIZZA" || sizeOptions.some((o) => o.label.trim());
+  const pizzaSizesReady = template !== "PIZZA" || sizeOptions.some((o) => o.label.trim());
   const canSave = schemaReady && pizzaSizesReady;
   const productDraft = useMemo<ProductFormDraft>(
     () => ({
@@ -454,7 +455,7 @@ export function ProductFormPage() {
         flavorIds: [...flavorIds],
         tagIds: [...tagIds],
         toppingIds: [...toppingIds],
-        addonIds: [...addonIds],
+        addonIds: values.template === "CAKE" ? [...addonIds] : [],
         sizeOptions:
           values.template !== "CAKE"
             ? sizeOptions.map((o) => ({
@@ -1092,65 +1093,67 @@ export function ProductFormPage() {
             </Section>
           </div>
 
-          <Section
-            title="Add-ons"
-            description="Optional extras. Add-ons assigned to the selected categories are pre-checked — you can still turn them off."
-            collapseOnMobile
-          >
-            <AddonQuickAdd
-              categoryIds={watch("categoryIds") ?? []}
-              existingGroups={[
-                ...new Set(addonsAll.map((a) => a.group || "Other").filter(Boolean)),
-              ]}
-              onCreated={(id) => setAddonIds((prev) => new Set(prev).add(id))}
-            />
-            {addonsAll.filter((a) => a.isActive).length === 0 ? (
-              <p className="text-xs text-slate-500">
-                No add-ons yet — use Add add-on above, or manage the full list under{" "}
-                <Link to="/addons" className="text-brand-600 hover:underline">
-                  Add-ons
-                </Link>
-                .
-              </p>
-            ) : (
-              <div className="space-y-4">
-                {[...new Set(addonsAll.filter((a) => a.isActive).map((a) => a.group || "Other"))]
-                  .sort((a, b) => a.localeCompare(b))
-                  .map((group) => (
-                    <div key={group}>
-                      <p className="mb-1.5 text-xs font-medium tracking-wide text-slate-500 uppercase">
-                        {group}
-                      </p>
-                      <SearchableMultiSelect
-                        items={addonsAll
-                          .filter((a) => a.isActive && (a.group || "Other") === group)
-                          .map((a) => ({
-                            value: a.id,
-                            label: `${a.name} · +₹${Number(a.priceDelta).toFixed(0)}`,
-                            imageUrl: a.imageUrl,
-                          }))}
-                        selected={[...addonIds].filter((id) =>
-                          addonsAll.some((a) => a.id === id && (a.group || "Other") === group),
-                        )}
-                        onChange={(ids) => {
-                          const groupIds = new Set(
-                            addonsAll
-                              .filter((a) => (a.group || "Other") === group)
-                              .map((a) => a.id),
-                          );
-                          const kept = [...addonIds].filter((id) => !groupIds.has(id));
-                          setAddonIds(new Set([...kept, ...ids]));
-                        }}
-                        placeholder={`Search ${group}…`}
-                        searchPlaceholder={`Search ${group}…`}
-                        allowSelectAll
-                        allowClearAll
-                      />
-                    </div>
-                  ))}
-              </div>
-            )}
-          </Section>
+          {template === "CAKE" && (
+            <Section
+              title="Add-ons"
+              description="Optional extras. Add-ons assigned to the selected categories are pre-checked — you can still turn them off."
+              collapseOnMobile
+            >
+              <AddonQuickAdd
+                categoryIds={watch("categoryIds") ?? []}
+                existingGroups={[
+                  ...new Set(addonsAll.map((a) => a.group || "Other").filter(Boolean)),
+                ]}
+                onCreated={(id) => setAddonIds((prev) => new Set(prev).add(id))}
+              />
+              {addonsAll.filter((a) => a.isActive).length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  No add-ons yet — use Add add-on above, or manage the full list under{" "}
+                  <Link to="/addons" className="text-brand-600 hover:underline">
+                    Add-ons
+                  </Link>
+                  .
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  {[...new Set(addonsAll.filter((a) => a.isActive).map((a) => a.group || "Other"))]
+                    .sort((a, b) => a.localeCompare(b))
+                    .map((group) => (
+                      <div key={group}>
+                        <p className="mb-1.5 text-xs font-medium tracking-wide text-slate-500 uppercase">
+                          {group}
+                        </p>
+                        <SearchableMultiSelect
+                          items={addonsAll
+                            .filter((a) => a.isActive && (a.group || "Other") === group)
+                            .map((a) => ({
+                              value: a.id,
+                              label: `${a.name} · +₹${Number(a.priceDelta).toFixed(0)}`,
+                              imageUrl: a.imageUrl,
+                            }))}
+                          selected={[...addonIds].filter((id) =>
+                            addonsAll.some((a) => a.id === id && (a.group || "Other") === group),
+                          )}
+                          onChange={(ids) => {
+                            const groupIds = new Set(
+                              addonsAll
+                                .filter((a) => (a.group || "Other") === group)
+                                .map((a) => a.id),
+                            );
+                            const kept = [...addonIds].filter((id) => !groupIds.has(id));
+                            setAddonIds(new Set([...kept, ...ids]));
+                          }}
+                          placeholder={`Search ${group}…`}
+                          searchPlaceholder={`Search ${group}…`}
+                          allowSelectAll
+                          allowClearAll
+                        />
+                      </div>
+                    ))}
+                </div>
+              )}
+            </Section>
+          )}
 
           <Section
             title="SEO, allergens & notes"

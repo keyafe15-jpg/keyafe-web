@@ -29,6 +29,10 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PINCODE_RE = /^\d{6}$/;
 const RIDER_SEARCH_ERROR = "Type a place the rider can search (at least 3 characters)";
 
+function isCakeLinkItem(item: { template?: string | null }) {
+  return (item.template ?? "CAKE") === "CAKE";
+}
+
 export function OrderLinkPage() {
   const { token = "" } = useParams<{ token: string }>();
   const { data: link, isLoading, isError, error } = useOrderLink(token);
@@ -130,7 +134,10 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
       Object.fromEntries(
         link.items.map((item) => [
           item.id,
-          { message: item.cakeMessage ?? "", addonIds: (item.addons ?? []).map((a) => a.id) },
+          {
+            message: isCakeLinkItem(item) ? (item.cakeMessage ?? "") : "",
+            addonIds: isCakeLinkItem(item) ? (item.addons ?? []).map((a) => a.id) : [],
+          },
         ]),
       ),
   );
@@ -146,11 +153,14 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
   }, [shopAddons, link.items]);
 
   const cakeSubtotal = link.items.reduce((sum, it) => {
-    const staffDelta = (it.addons ?? []).reduce((s, a) => s + Number(a.priceDelta), 0);
+    const staffDelta = isCakeLinkItem(it)
+      ? (it.addons ?? []).reduce((s, a) => s + Number(a.priceDelta), 0)
+      : 0;
     const base = Math.max(0, Number(it.unitPrice) - staffDelta);
     return sum + base * it.qty;
   }, 0);
   const extraSubtotal = link.items.reduce((sum, it) => {
+    if (!isCakeLinkItem(it)) return sum;
     const ids = choices[it.id]?.addonIds ?? [];
     const extra = ids.reduce((s, id) => s + (addonPrice.get(id) ?? 0), 0);
     return sum + extra * it.qty;
@@ -167,7 +177,9 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
       : 0;
   const gstOnTop = gstAddedOnTop(
     link.items.map((it) => {
-      const staffDelta = (it.addons ?? []).reduce((s, a) => s + Number(a.priceDelta), 0);
+      const staffDelta = isCakeLinkItem(it)
+        ? (it.addons ?? []).reduce((s, a) => s + Number(a.priceDelta), 0)
+        : 0;
       const base = Math.max(0, Number(it.unitPrice) - staffDelta);
       return {
         amount: base * it.qty,
@@ -181,11 +193,7 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
   const total = customerPayableTotal(bakeryTotal, deliveryFee, link.deliveryPaidToRider);
 
   const payNowAmount =
-    payChoice === "FULL"
-      ? bakeryTotal
-      : payChoice === "ADVANCE"
-        ? Number(advanceAmount) || 0
-        : 0;
+    payChoice === "FULL" ? bakeryTotal : payChoice === "ADVANCE" ? Number(advanceAmount) || 0 : 0;
 
   const hasOtherRecipient = fulfillment === "DELIVERY" && !recipientIsMe;
 
@@ -275,8 +283,7 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
   // Errors stay hidden until the first submit attempt so a fresh form isn't all red.
   const errors: Record<string, string> = showErrors ? allErrors : {};
   const missingHint = missingDetailsHint(allErrors, pincodeResult);
-  const showDeliveryManual =
-    deliverySearch.showManual || Boolean(errors.line1 || errors.pincode);
+  const showDeliveryManual = deliverySearch.showManual || Boolean(errors.line1 || errors.pincode);
   const showBillingManual =
     billingSearch.showManual || Boolean(errors.billLine1 || errors.billPincode);
 
@@ -353,8 +360,8 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
         customerNotes: notes.trim() || null,
         itemChoices: link.items.map((item) => ({
           itemId: item.id,
-          messageOnCake: choices[item.id]?.message.trim() || null,
-          addonIds: choices[item.id]?.addonIds ?? [],
+          messageOnCake: isCakeLinkItem(item) ? choices[item.id]?.message.trim() || null : null,
+          addonIds: isCakeLinkItem(item) ? (choices[item.id]?.addonIds ?? []) : [],
         })),
         paymentMode: payChoice === "FULL" ? "FULL" : "ADVANCE",
         advanceAmount:
@@ -415,15 +422,17 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
   }
 
   return (
-    <section className="mx-auto min-w-0 max-w-3xl overflow-x-hidden px-3 pt-6 pb-28 sm:px-4 sm:pt-8">
+    <section className="mx-auto max-w-3xl min-w-0 overflow-x-hidden px-3 pt-6 pb-28 sm:px-4 sm:pt-8">
       <div className="mb-6 text-center">
         <p className="text-xs font-semibold tracking-wider text-brand-700 uppercase">
           Keyafe Foods
         </p>
         <h1 className="mt-1 font-display text-2xl text-ink-900 md:text-3xl">Confirm your order</h1>
         <p className="mt-1 text-sm text-ink-500">
-          Your baker has locked in the design. Add a cake message or extras if you like, then fill
-          in your details.
+          Your baker has locked in the design.
+          {link.items.some(isCakeLinkItem)
+            ? " Add a cake message or extras if you like, then fill in your details."
+            : " Fill in your details to place the order."}
         </p>
       </div>
 
@@ -454,9 +463,7 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
                     ...cur,
                     [item.id]: {
                       ...prev,
-                      addonIds: on
-                        ? prev.addonIds.filter((x) => x !== id)
-                        : [...prev.addonIds, id],
+                      addonIds: on ? prev.addonIds.filter((x) => x !== id) : [...prev.addonIds, id],
                     },
                   };
                 })
@@ -490,14 +497,14 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full min-w-0 max-w-full rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
+                className="w-full max-w-full min-w-0 rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
               />
             </Field>
             <Field label="Time slot" required className="col-span-2 min-w-0 sm:col-span-1">
               <select
                 value={slotKey}
                 onChange={(e) => setSlotKey(e.target.value)}
-                className="w-full min-w-0 max-w-full rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
+                className="w-full max-w-full min-w-0 rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
               >
                 {PRODUCT_COPY.timeSlots.map((s) => (
                   <option key={s.key} value={s.key}>
@@ -620,47 +627,56 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
               </Field>
               {showDeliveryManual && (
                 <>
-              <Field label="Address line 1" required error={errors.line1} className="col-span-2">
-                <Input value={line1} onChange={setLine1} placeholder="Flat / building / street" />
-              </Field>
-              <Field label="Area (optional)">
-                <Input value={line2} onChange={setLine2} placeholder="Area / locality" />
-              </Field>
-              <Field label="Landmark (optional)">
-                <Input
-                  value={landmark}
-                  onChange={setLandmark}
-                  placeholder="Near the metro station"
-                />
-              </Field>
-              <Field label="Pincode" required error={errors.pincode} className="col-span-2">
-                <div className="flex items-center gap-3">
-                  <Input
-                    value={pincode}
-                    onChange={(v) => setPincode(v.replace(/\D/g, "").slice(0, 6))}
-                    placeholder="711202"
-                    className="w-32"
-                    inputMode="numeric"
-                  />
-                  {PINCODE_RE.test(pincode) &&
-                    (pincodeCheck.isPending ? (
-                      <span className="text-xs text-ink-500">Checking…</span>
-                    ) : pincodeResult ? (
-                      pincodeResult.serviceable ? (
-                        <span className="text-xs text-emerald-700">
-                          {[pincodeResult.city, pincodeResult.area].filter(Boolean).join(" · ")}
-                          {lockedDeliveryFee == null
-                            ? ` · ₹${pincodeResult.deliveryFee} delivery`
-                            : ""}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-brand-700">
-                          We may deliver here. Please call or whatsapp us to confirm
-                        </span>
-                      )
-                    ) : null)}
-                </div>
-              </Field>
+                  <Field
+                    label="Address line 1"
+                    required
+                    error={errors.line1}
+                    className="col-span-2"
+                  >
+                    <Input
+                      value={line1}
+                      onChange={setLine1}
+                      placeholder="Flat / building / street"
+                    />
+                  </Field>
+                  <Field label="Area (optional)">
+                    <Input value={line2} onChange={setLine2} placeholder="Area / locality" />
+                  </Field>
+                  <Field label="Landmark (optional)">
+                    <Input
+                      value={landmark}
+                      onChange={setLandmark}
+                      placeholder="Near the metro station"
+                    />
+                  </Field>
+                  <Field label="Pincode" required error={errors.pincode} className="col-span-2">
+                    <div className="flex items-center gap-3">
+                      <Input
+                        value={pincode}
+                        onChange={(v) => setPincode(v.replace(/\D/g, "").slice(0, 6))}
+                        placeholder="711202"
+                        className="w-32"
+                        inputMode="numeric"
+                      />
+                      {PINCODE_RE.test(pincode) &&
+                        (pincodeCheck.isPending ? (
+                          <span className="text-xs text-ink-500">Checking…</span>
+                        ) : pincodeResult ? (
+                          pincodeResult.serviceable ? (
+                            <span className="text-xs text-emerald-700">
+                              {[pincodeResult.city, pincodeResult.area].filter(Boolean).join(" · ")}
+                              {lockedDeliveryFee == null
+                                ? ` · ₹${pincodeResult.deliveryFee} delivery`
+                                : ""}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-brand-700">
+                              We may deliver here. Please call or whatsapp us to confirm
+                            </span>
+                          )
+                        ) : null)}
+                    </div>
+                  </Field>
                 </>
               )}
               <div className="col-span-2">
@@ -709,7 +725,11 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
                       />
                     </Field>
                     <Field label="Area (optional)">
-                      <Input value={billLine2} onChange={setBillLine2} placeholder="Area / locality" />
+                      <Input
+                        value={billLine2}
+                        onChange={setBillLine2}
+                        placeholder="Area / locality"
+                      />
                     </Field>
                     <Field label="Landmark (optional)">
                       <Input
@@ -885,9 +905,7 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
         amountLabel={
           payingAdvance || (payChoice !== "COD" && payNowAmount > 0) ? "Paying now" : "Total"
         }
-        amount={
-          payingAdvance ? Number(advanceAmount) : payChoice !== "COD" ? bakeryTotal : total
-        }
+        amount={payingAdvance ? Number(advanceAmount) : payChoice !== "COD" ? bakeryTotal : total}
         subLabel={
           payingAdvance
             ? `₹${Math.max(total - Number(advanceAmount), 0).toFixed(0)} on delivery`
@@ -922,7 +940,14 @@ function LockedItemCard({
   item: LockedItem;
   message: string;
   addonIds: string[];
-  shopAddons: { id: string; slug: string; name: string; group: string | null; priceDelta: string | number; imageUrl: string | null }[];
+  shopAddons: {
+    id: string;
+    slug: string;
+    name: string;
+    group: string | null;
+    priceDelta: string | number;
+    imageUrl: string | null;
+  }[];
   onMessage: (value: string) => void;
   onToggleAddon: (id: string) => void;
 }) {
@@ -936,17 +961,22 @@ function LockedItemCard({
   const unitNow = Math.max(0, Number(item.unitPrice) - staffDelta) + extraDelta;
   const itemTotal = unitNow * item.qty;
   const specs = [item.sizeLabel, item.flavourName].filter(Boolean);
+  const cake = isCakeLinkItem(item);
   const pickerAddons = (() => {
+    if (!cake) return [];
     const seen = new Set<string>();
     const list = [];
-    for (const addon of [...staffAddons.map((a) => ({
-      id: a.id,
-      slug: a.id,
-      name: a.name,
-      group: a.group,
-      priceDelta: a.priceDelta,
-      imageUrl: null,
-    })), ...shopAddons]) {
+    for (const addon of [
+      ...staffAddons.map((a) => ({
+        id: a.id,
+        slug: a.id,
+        name: a.name,
+        group: a.group,
+        priceDelta: a.priceDelta,
+        imageUrl: null,
+      })),
+      ...shopAddons,
+    ]) {
       if (seen.has(addon.id)) continue;
       seen.add(addon.id);
       list.push(addon);
@@ -978,19 +1008,23 @@ function LockedItemCard({
           </p>
         </div>
       </div>
-      <label className="mt-3 block">
-        <span className="mb-1 block text-[11px] font-medium tracking-wide text-ink-500 uppercase">
-          Message on cake
-        </span>
-        <input
-          value={message}
-          onChange={(e) => onMessage(e.target.value.slice(0, 200))}
-          maxLength={200}
-          placeholder="Happy Birthday…"
-          className="w-full min-w-0 rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-400 focus:border-brand-500 focus:outline-none"
-        />
-      </label>
-      <LinkAddonsPicker addons={pickerAddons} selected={addonIds} onToggle={onToggleAddon} />
+      {cake && (
+        <label className="mt-3 block">
+          <span className="mb-1 block text-[11px] font-medium tracking-wide text-ink-500 uppercase">
+            Message on cake
+          </span>
+          <input
+            value={message}
+            onChange={(e) => onMessage(e.target.value.slice(0, 200))}
+            maxLength={200}
+            placeholder="Happy Birthday…"
+            className="placeholder:text-ink-400 w-full min-w-0 rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:outline-none"
+          />
+        </label>
+      )}
+      {cake && (
+        <LinkAddonsPicker addons={pickerAddons} selected={addonIds} onToggle={onToggleAddon} />
+      )}
     </div>
   );
 }
@@ -1033,14 +1067,18 @@ function StickyPayBar({
           </p>
           {subLabel && <p className="truncate text-[11px] text-ink-500">{subLabel}</p>}
         </div>
-        <BlockedTooltip message={hidden ? null : (hint ?? null)} align="end" className="min-w-0 shrink">
+        <BlockedTooltip
+          message={hidden ? null : (hint ?? null)}
+          align="end"
+          className="min-w-0 shrink"
+        >
           <button
             type="button"
             tabIndex={hidden ? -1 : undefined}
             onClick={onSubmit}
             disabled={disabled}
             aria-disabled={incomplete}
-            className="max-w-full rounded-full bg-brand-500 px-3 py-2.5 text-center text-xs font-medium leading-snug text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:opacity-50 aria-disabled:hover:bg-brand-500 sm:min-w-56 sm:px-8 sm:py-3 sm:text-sm"
+            className="max-w-full rounded-full bg-brand-500 px-3 py-2.5 text-center text-xs leading-snug font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:opacity-50 aria-disabled:hover:bg-brand-500 sm:min-w-56 sm:px-8 sm:py-3 sm:text-sm"
           >
             {buttonLabel}
           </button>
@@ -1179,7 +1217,7 @@ function FulfillmentButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "min-w-0 w-full rounded-lg border px-2 py-2.5 text-center text-xs leading-snug font-medium transition sm:px-3 sm:py-3 sm:text-sm",
+        "w-full min-w-0 rounded-lg border px-2 py-2.5 text-center text-xs leading-snug font-medium transition sm:px-3 sm:py-3 sm:text-sm",
         active
           ? "border-brand-500 bg-brand-100/60 text-brand-700"
           : "border-cream-200 bg-white text-ink-700 hover:border-brand-300",

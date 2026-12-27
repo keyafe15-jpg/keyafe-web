@@ -13,6 +13,12 @@ export interface CollectionsSummary {
     stall: { sales: number; received: number; cash: number; upi: number; due: number };
     /** Office breakfast by the day it was served, already included in the totals. */
     breakfast: { sales: number; received: number; pending: number; unbilled: number };
+    /** Manual Swiggy / Zomato weekly payouts, already included in `sales` and `received`. */
+    payouts: {
+      sales: number;
+      count: number;
+      byPlatform: { SWIGGY: number; ZOMATO: number; OTHER: number };
+    };
   };
   outstandingAllTime: {
     pending: number;

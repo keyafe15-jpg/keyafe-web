@@ -5,10 +5,13 @@ import type { PaymentSession } from "./usePayments";
 
 export type OrderLinkKind = "CUSTOM" | "CATALOG";
 export type OrderLinkStatus = "OPEN" | "ORDERED" | "EXPIRED" | "CANCELLED";
+export type OrderLinkItemTemplate = "CAKE" | "PIZZA" | "OTHER";
 
 export interface PublicOrderLinkItem {
   id: string;
   kind: OrderLinkKind;
+  /** Cake / pizza / other — extras and cake message only apply to cake. */
+  template: OrderLinkItemTemplate;
   productId: string | null;
   productName: string;
   sizeLabel: string | null;

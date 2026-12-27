@@ -37,6 +37,11 @@ import {
   parseCollectionsQuery,
   parsePendingQuery,
 } from "./order.collections.js";
+import {
+  getPlatformPayoutTotals,
+  payoutsByDay,
+  payoutSumBetween,
+} from "../finance/payout.service.js";
 import multer from "multer";
 
 import { assertKitchenOpenOn } from "../store/store.service.js";
@@ -566,50 +571,65 @@ adminOrderRouter.get("/analytics", requirePermission("dashboard.read"), async (r
       _sum: { amount: true, cgstAmount: true, sgstAmount: true, igstAmount: true },
     });
 
-  const [allTime, thisMonth, selectedRange, chartRows, allTimeCredits, monthCredits, rangeCredits] =
-    await Promise.all([
-      prisma.order.aggregate({
-        _count: { id: true },
-        _sum: {
-          total: true,
-          cgstAmount: true,
-          sgstAmount: true,
-          igstAmount: true,
-        },
-      }),
-      prisma.order.aggregate({
-        where: { createdAt: monthWindow },
-        _count: { id: true },
-        _sum: {
-          total: true,
-          cgstAmount: true,
-          sgstAmount: true,
-          igstAmount: true,
-        },
-      }),
-      prisma.order.aggregate({
-        where: { createdAt: rangeWindow },
-        _count: { id: true },
-        _sum: {
-          total: true,
-          cgstAmount: true,
-          sgstAmount: true,
-          igstAmount: true,
-        },
-      }),
-      prisma.order.findMany({
-        where: { createdAt: rangeWindow },
-        select: {
-          createdAt: true,
-          total: true,
-          creditNotes: { where: { voidedAt: null }, select: { amount: true } },
-        },
-        orderBy: { createdAt: "asc" },
-      }),
-      creditsFor(),
-      creditsFor(monthWindow),
-      creditsFor(rangeWindow),
-    ]);
+  const [
+    allTime,
+    thisMonth,
+    selectedRange,
+    chartRows,
+    allTimeCredits,
+    monthCredits,
+    rangeCredits,
+    allTimePayouts,
+    monthPayouts,
+    rangePayouts,
+    chartPayouts,
+  ] = await Promise.all([
+    prisma.order.aggregate({
+      _count: { id: true },
+      _sum: {
+        total: true,
+        cgstAmount: true,
+        sgstAmount: true,
+        igstAmount: true,
+      },
+    }),
+    prisma.order.aggregate({
+      where: { createdAt: monthWindow },
+      _count: { id: true },
+      _sum: {
+        total: true,
+        cgstAmount: true,
+        sgstAmount: true,
+        igstAmount: true,
+      },
+    }),
+    prisma.order.aggregate({
+      where: { createdAt: rangeWindow },
+      _count: { id: true },
+      _sum: {
+        total: true,
+        cgstAmount: true,
+        sgstAmount: true,
+        igstAmount: true,
+      },
+    }),
+    prisma.order.findMany({
+      where: { createdAt: rangeWindow },
+      select: {
+        createdAt: true,
+        total: true,
+        creditNotes: { where: { voidedAt: null }, select: { amount: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+    creditsFor(),
+    creditsFor(monthWindow),
+    creditsFor(rangeWindow),
+    getPlatformPayoutTotals(),
+    payoutSumBetween(monthFirst, nextDay(today)),
+    payoutSumBetween(rangeFrom, nextDay(rangeTo)),
+    payoutsByDay(rangeFrom, nextDay(rangeTo)),
+  ]);
 
   const toSafeNumber = (value: unknown): number => {
     if (value == null) return 0;
@@ -660,6 +680,11 @@ adminOrderRouter.get("/analytics", requirePermission("dashboard.read"), async (r
     current.orders += 1;
     salesByDate.set(key, current);
   }
+  for (const [key, amount] of chartPayouts) {
+    const current = salesByDate.get(key) ?? { sales: 0, orders: 0 };
+    current.sales += amount;
+    salesByDate.set(key, current);
+  }
 
   const chart: Array<{
     date: string;
@@ -685,13 +710,20 @@ adminOrderRouter.get("/analytics", requirePermission("dashboard.read"), async (r
   res.json({
     summary: {
       totalOrdersReceived: allTime._count.id ?? 0,
-      totalSales: Number(allTime._sum.total ?? 0) - toSafeNumber(allTimeCredits._sum.amount),
+      totalSales:
+        Number(allTime._sum.total ?? 0) -
+        toSafeNumber(allTimeCredits._sum.amount) +
+        allTimePayouts.sales,
       totalGstReceived: sumGst(allTime._sum) - sumGst(allTimeCredits._sum),
       ordersThisMonth: thisMonth._count.id ?? 0,
-      monthlySales: Number(thisMonth._sum.total ?? 0) - toSafeNumber(monthCredits._sum.amount),
+      monthlySales:
+        Number(thisMonth._sum.total ?? 0) - toSafeNumber(monthCredits._sum.amount) + monthPayouts,
       monthlyGstReceived: sumGst(thisMonth._sum) - sumGst(monthCredits._sum),
       rangeOrders: selectedRange._count.id ?? 0,
-      rangeSales: Number(selectedRange._sum.total ?? 0) - toSafeNumber(rangeCredits._sum.amount),
+      rangeSales:
+        Number(selectedRange._sum.total ?? 0) -
+        toSafeNumber(rangeCredits._sum.amount) +
+        rangePayouts,
       rangeGstReceived: sumGst(selectedRange._sum) - sumGst(rangeCredits._sum),
     },
     chart,
@@ -944,20 +976,16 @@ adminOrderRouter.patch("/:id/items", requirePermission("orders.update"), async (
   res.json(result);
 });
 
-adminOrderRouter.patch(
-  "/:id/items/order",
-  requirePermission("orders.update"),
-  async (req, res) => {
-    const id = req.params.id ?? "";
-    if (!id) throw HttpError.badRequest("Missing order id");
-    const parsed = reorderOrderItemsSchema.safeParse(req.body);
-    if (!parsed.success) {
-      throw HttpError.badRequest("Invalid item order", parsed.error.flatten());
-    }
-    const order = await reorderOrderItems(id, parsed.data.itemIds);
-    res.json({ order });
-  },
-);
+adminOrderRouter.patch("/:id/items/order", requirePermission("orders.update"), async (req, res) => {
+  const id = req.params.id ?? "";
+  if (!id) throw HttpError.badRequest("Missing order id");
+  const parsed = reorderOrderItemsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    throw HttpError.badRequest("Invalid item order", parsed.error.flatten());
+  }
+  const order = await reorderOrderItems(id, parsed.data.itemIds);
+  res.json({ order });
+});
 
 adminOrderRouter.patch("/:id/buyer-gst", requirePermission("orders.update"), async (req, res) => {
   const id = req.params.id ?? "";
@@ -1164,7 +1192,8 @@ adminOrderRouter.patch("/:id", requirePermission("orders.update"), async (req, r
     }
   }
 
-  const lineOp = payments !== undefined || addPayment !== undefined || removePaymentId !== undefined;
+  const lineOp =
+    payments !== undefined || addPayment !== undefined || removePaymentId !== undefined;
   if (
     lineOp ||
     advanceAmount !== undefined ||
@@ -1306,7 +1335,7 @@ adminOrderRouter.patch("/:id", requirePermission("orders.update"), async (req, r
           createdByUserId,
           paidById:
             parsed.data.deliveryPaidById !== undefined
-              ? data.deliveryPaidById ?? null
+              ? (data.deliveryPaidById ?? null)
               : forBooks.deliveryPaidById,
         });
       }

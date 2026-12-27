@@ -42,6 +42,8 @@ import { BuyItemDetailPage } from "@/pages/items/BuyItemDetailPage";
 import { RecipesListPage } from "@/pages/recipes/RecipesListPage";
 import { RecipeFormPage } from "@/pages/recipes/RecipeFormPage";
 import { RecipeDetailPage } from "@/pages/recipes/RecipeDetailPage";
+import { PayoutsListPage } from "@/pages/payouts/PayoutsListPage";
+import { PayoutFormPage } from "@/pages/payouts/PayoutFormPage";
 
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
@@ -199,6 +201,18 @@ export const router = createBrowserRouter([
           {
             path: "expenses/:id",
             element: <ExpenseFormPage />,
+          },
+          {
+            path: "payouts",
+            element: <PayoutsListPage />,
+          },
+          {
+            path: "payouts/new",
+            element: <PayoutFormPage />,
+          },
+          {
+            path: "payouts/:id",
+            element: <PayoutFormPage />,
           },
           {
             path: "items",

@@ -196,7 +196,10 @@ async function buildItemCreates(items: OrderLinkItemInput[]) {
     const customImages =
       item.kind === "CUSTOM"
         ? syncReferenceImages(item.referenceImageUrls, item.referenceImageUrl)
-        : { referenceImageUrls: [] as string[], referenceImageUrl: catalog?.images[0] ?? item.referenceImageUrl ?? null };
+        : {
+            referenceImageUrls: [] as string[],
+            referenceImageUrl: catalog?.images[0] ?? item.referenceImageUrl ?? null,
+          };
 
     return {
       kind: item.kind,
@@ -334,7 +337,7 @@ export async function getOrderLinkByToken(token: string) {
           unitPrice: true,
           addonIds: true,
           qty: true,
-          product: { select: { gstRate: true, priceIsGstInclusive: true } },
+          product: { select: { gstRate: true, priceIsGstInclusive: true, template: true } },
         },
       },
       linkedOrder: { select: { id: true, orderNumber: true } },
@@ -356,15 +359,27 @@ export async function getOrderLinkByToken(token: string) {
   return {
     ...link,
     items: link.items.map((item) => {
-      const ids = staffAddonIds(item, catalog);
+      const template = linkItemTemplate(item);
+      const cake = template === "CAKE";
+      const ids = cake ? staffAddonIds(item, catalog) : [];
       return {
         ...item,
+        template,
         referenceImageUrls: listedReferenceImages(item),
-        addons: publicAddons(ids, byId),
-        cakeMessage: hintCakeMessage(item.messageHint),
+        addons: cake ? publicAddons(ids, byId) : [],
+        cakeMessage: cake ? hintCakeMessage(item.messageHint) : null,
       };
     }),
   };
+}
+
+function linkItemTemplate(item: {
+  kind: string;
+  customTemplate: "CAKE" | "PIZZA" | "OTHER" | null;
+  product: { template: "CAKE" | "PIZZA" | "OTHER" } | null;
+}): "CAKE" | "PIZZA" | "OTHER" {
+  if (item.kind === "CUSTOM") return item.customTemplate ?? "CAKE";
+  return item.product?.template ?? "CAKE";
 }
 
 function resolveGiftBillingOrThrow(input: {
@@ -439,6 +454,7 @@ export async function placeOrderFromLink(token: string, input: PlaceOrderLinkInp
               gstRate: true,
               hsnCode: true,
               priceIsGstInclusive: true,
+              template: true,
             },
           },
         },
@@ -524,6 +540,7 @@ export async function placeOrderFromLink(token: string, input: PlaceOrderLinkInp
   const choicesByItem = new Map((input.itemChoices ?? []).map((c) => [c.itemId, c]));
   const selectedByItem = new Map(
     link.items.map((item) => {
+      if (linkItemTemplate(item) !== "CAKE") return [item.id, [] as string[]];
       const choice = choicesByItem.get(item.id);
       const staffIds = staffAddonIds(item, catalog);
       return [item.id, choice ? choice.addonIds : staffIds] as const;
@@ -536,9 +553,7 @@ export async function placeOrderFromLink(token: string, input: PlaceOrderLinkInp
 
   const extraProductIds = [
     ...new Set(
-      chosenAddonIds
-        .map((id) => addonById.get(id)?.productId)
-        .filter((id): id is string => !!id),
+      chosenAddonIds.map((id) => addonById.get(id)?.productId).filter((id): id is string => !!id),
     ),
   ];
   const extraProducts = extraProductIds.length
@@ -581,8 +596,9 @@ export async function placeOrderFromLink(token: string, input: PlaceOrderLinkInp
   };
 
   const cakeDrafts: DraftLine[] = link.items.map((item) => {
+    const cake = linkItemTemplate(item) === "CAKE";
     const choice = choicesByItem.get(item.id);
-    const staffIds = staffAddonIds(item, catalog);
+    const staffIds = cake ? staffAddonIds(item, catalog) : [];
     const base = roundMoney(Math.max(0, Number(item.unitPrice) - addonDelta(staffIds, addonById)));
     return {
       productId: item.productId,
@@ -593,10 +609,15 @@ export async function placeOrderFromLink(token: string, input: PlaceOrderLinkInp
       sizeLabel: item.sizeLabel,
       flavourId: item.flavourId,
       flavourName: item.flavourName,
-      messageOnCake: choice?.messageOnCake?.trim() || hintCakeMessage(item.messageHint),
+      messageOnCake: cake
+        ? choice?.messageOnCake?.trim() || hintCakeMessage(item.messageHint)
+        : null,
       instructions: leftoverInstructions(item.messageHint),
       description: item.description,
-      referenceImageUrl: item.kind === "CUSTOM" ? syncReferenceImages(item.referenceImageUrls, item.referenceImageUrl).referenceImageUrl : null,
+      referenceImageUrl:
+        item.kind === "CUSTOM"
+          ? syncReferenceImages(item.referenceImageUrls, item.referenceImageUrl).referenceImageUrl
+          : null,
       referenceImageUrls:
         item.kind === "CUSTOM"
           ? syncReferenceImages(item.referenceImageUrls, item.referenceImageUrl).referenceImageUrls
@@ -654,10 +675,7 @@ export async function placeOrderFromLink(token: string, input: PlaceOrderLinkInp
     link.discountValue != null ? Number(link.discountValue) : null,
   );
   const chargedCakes = allocateCartDiscount(cakeTotals, discount);
-  const chargedLines = [
-    ...chargedCakes,
-    ...extraDrafts.map((d) => d.lineTotal),
-  ];
+  const chargedLines = [...chargedCakes, ...extraDrafts.map((d) => d.lineTotal)];
 
   const lineTaxes = drafts.map((draft, idx) =>
     computeLineTax({
