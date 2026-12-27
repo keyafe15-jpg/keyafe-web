@@ -227,11 +227,10 @@ export function DashboardPage() {
   const payoutHint = (() => {
     const p = money?.payouts;
     if (!p?.sales) return null;
-    const bits = [
-      p.byPlatform.SWIGGY ? `Swiggy ${formatINR(p.byPlatform.SWIGGY)}` : null,
-      p.byPlatform.ZOMATO ? `Zomato ${formatINR(p.byPlatform.ZOMATO)}` : null,
-      p.byPlatform.OTHER ? `other payouts ${formatINR(p.byPlatform.OTHER)}` : null,
-    ].filter(Boolean);
+    const bits = Object.entries(p.byPlatform)
+      .filter(([, n]) => n > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, n]) => `${name} ${formatINR(n)}`);
     return bits.length ? bits.join(" · ") : `payouts ${formatINR(p.sales)}`;
   })();
   const includes = (stall: number | undefined, breakfast: number | undefined) =>

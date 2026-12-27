@@ -1,11 +1,25 @@
-import type { PlatformPayout, Prisma } from "@prisma/client";
+import type { PlatformPayout, PayoutOutlet, Prisma } from "@prisma/client";
 import { prisma } from "../../config/db.js";
 import { HttpError } from "../../utils/httpError.js";
 import { dayToDate, type CalendarRange } from "../../lib/calendarDay.js";
 import { dateKey, money } from "./books.shared.js";
 
-export const PAYOUT_PLATFORMS = ["SWIGGY", "ZOMATO", "OTHER"] as const;
-export type PayoutPlatform = (typeof PAYOUT_PLATFORMS)[number];
+const KNOWN_PLATFORMS: Record<string, string> = {
+  swiggy: "Swiggy",
+  zomato: "Zomato",
+  ownly: "Ownly",
+  other: "Other",
+};
+
+export const SUGGESTED_PLATFORMS = ["Swiggy", "Zomato", "Ownly"] as const;
+
+export function canonicalPlatform(raw: string): string {
+  const t = raw.trim().replace(/\s+/g, " ");
+  if (!t) throw HttpError.badRequest("Platform is required");
+  const known = KNOWN_PLATFORMS[t.toLowerCase()];
+  if (known) return known;
+  return t.replace(/\S+/g, (w) => w[0]!.toUpperCase() + w.slice(1).toLowerCase());
+}
 
 const nextDay = (day: Date) => {
   const d = new Date(day);
@@ -22,9 +36,23 @@ function rangeWhere(range: CalendarRange): Prisma.PlatformPayoutWhereInput {
   };
 }
 
+export function serializeOutlet(row: PayoutOutlet) {
+  return {
+    id: row.id,
+    platform: row.platform,
+    companyName: row.companyName,
+    restaurantId: row.restaurantId,
+    label: row.label,
+    archivedAt: row.archivedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
 export function serializePayout(row: PlatformPayout) {
   return {
     id: row.id,
+    outletId: row.outletId,
     platform: row.platform,
     payoutDate: dateKey(row.payoutDate),
     amount: money(row.amount),
@@ -42,14 +70,8 @@ export function serializePayout(row: PlatformPayout) {
 export type PayoutTotals = {
   sales: number;
   count: number;
-  byPlatform: Record<PayoutPlatform, number>;
+  byPlatform: Record<string, number>;
 };
-
-const emptyTotals = (): PayoutTotals => ({
-  sales: 0,
-  count: 0,
-  byPlatform: { SWIGGY: 0, ZOMATO: 0, OTHER: 0 },
-});
 
 export async function getPlatformPayoutTotals(range?: CalendarRange): Promise<PayoutTotals> {
   const where: Prisma.PlatformPayoutWhereInput = {
@@ -68,13 +90,15 @@ export async function getPlatformPayoutTotals(range?: CalendarRange): Promise<Pa
       _sum: { amount: true },
     }),
   ]);
-  const totals = emptyTotals();
-  totals.sales = money(agg._sum.amount ?? 0);
-  totals.count = agg._count.id;
+  const byPlatform: Record<string, number> = {};
   for (const row of grouped) {
-    totals.byPlatform[row.platform] = money(row._sum.amount ?? 0);
+    byPlatform[row.platform] = money(row._sum.amount ?? 0);
   }
-  return totals;
+  return {
+    sales: money(agg._sum.amount ?? 0),
+    count: agg._count.id,
+    byPlatform,
+  };
 }
 
 /** Shop-day buckets of payout amounts for the analytics chart. */
@@ -114,4 +138,28 @@ export async function voidPayout(id: string) {
     data: { voidedAt: new Date() },
   });
   return serializePayout(row);
+}
+
+export async function requireActiveOutlet(id: string) {
+  const outlet = await prisma.payoutOutlet.findUnique({ where: { id } });
+  if (!outlet || outlet.archivedAt) throw HttpError.badRequest("Pick a restaurant");
+  return outlet;
+}
+
+export function snapshotFromOutlet(outlet: PayoutOutlet) {
+  return {
+    outletId: outlet.id,
+    platform: outlet.platform,
+    companyName: outlet.companyName,
+    restaurantId: outlet.restaurantId,
+  };
+}
+
+export async function listOutlets(includeArchived = false) {
+  const items = await prisma.payoutOutlet.findMany({
+    where: includeArchived ? {} : { archivedAt: null },
+    orderBy: [{ platform: "asc" }, { companyName: "asc" }, { restaurantId: "asc" }],
+  });
+  const platforms = [...new Set([...SUGGESTED_PLATFORMS, ...items.map((o) => o.platform)])];
+  return { items: items.map(serializeOutlet), platforms };
 }

@@ -44,6 +44,7 @@ import { RecipeFormPage } from "@/pages/recipes/RecipeFormPage";
 import { RecipeDetailPage } from "@/pages/recipes/RecipeDetailPage";
 import { PayoutsListPage } from "@/pages/payouts/PayoutsListPage";
 import { PayoutFormPage } from "@/pages/payouts/PayoutFormPage";
+import { PayoutOutletsPage } from "@/pages/payouts/PayoutOutletsPage";
 
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
@@ -209,6 +210,10 @@ export const router = createBrowserRouter([
           {
             path: "payouts/new",
             element: <PayoutFormPage />,
+          },
+          {
+            path: "payouts/restaurants",
+            element: <PayoutOutletsPage />,
           },
           {
             path: "payouts/:id",

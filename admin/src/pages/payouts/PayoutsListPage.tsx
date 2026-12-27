@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ChevronRight, Plus } from "lucide-react";
 import { PaginationControls } from "@/components/ClientPagination";
@@ -9,21 +9,20 @@ import { monthRange } from "@/lib/dateRange";
 import { cn } from "@/lib/cn";
 import { inputClass } from "@/components/form/Field";
 import {
-  PAYOUT_PLATFORMS,
+  SUGGESTED_PLATFORMS,
   useAdminPayouts,
   usePayoutCompanies,
   useVoidPayout,
-  type PayoutPlatform,
 } from "@/hooks/useAdminPayouts";
 import { booksMoney, formatBooksDate, inr } from "@/pages/expenses/books-ui";
 import { BooksDeleteButton } from "@/pages/expenses/BooksDeleteButton";
-import { platformLabel } from "@/pages/payouts/payout-ui";
+import { platformLabel, uniquePlatforms } from "@/pages/payouts/payout-ui";
 
 const PAGE_SIZE = 20;
 
 export function PayoutsListPage() {
   const [page, setPage] = useState(1);
-  const [platform, setPlatform] = useState<PayoutPlatform | "ALL">("ALL");
+  const [platform, setPlatform] = useState<string>("ALL");
   const [company, setCompany] = useState<string | null>(null);
   const month = monthRange(0);
   const [from, setFrom] = useState(month.from);
@@ -49,6 +48,10 @@ export function PayoutsListPage() {
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
   const sum = data?.sum ?? 0;
+  const chips = useMemo(
+    () => uniquePlatforms(SUGGESTED_PLATFORMS, data?.platforms),
+    [data?.platforms],
+  );
 
   useEffect(() => {
     setPage(1);
@@ -69,21 +72,29 @@ export function PayoutsListPage() {
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-slate-900">Payouts</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Weekly Swiggy / Zomato settlements, typed in by hand. Counted in Total sales.
+            Weekly settlements, typed in by hand. Counted in Total sales.
             {searching
               ? ` · ${total} match${total === 1 ? "" : "es"} for “${search}”`
               : ` · ${total} in this range`}
             {data ? ` · ${booksMoney(sum)}` : ""}
           </p>
         </div>
-        {canWrite && (
+        <div className="flex flex-wrap items-center gap-2">
           <Link
-            to="/payouts/new"
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 sm:w-auto sm:py-1.5"
+            to="/payouts/restaurants"
+            className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-slate-300 sm:py-1.5"
           >
-            <Plus className="h-4 w-4" /> Log payout
+            Restaurants
           </Link>
-        )}
+          {canWrite && (
+            <Link
+              to="/payouts/new"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 sm:w-auto sm:py-1.5"
+            >
+              <Plus className="h-4 w-4" /> Log payout
+            </Link>
+          )}
+        </div>
       </div>
 
       <div className="mb-3">
@@ -94,7 +105,7 @@ export function PayoutsListPage() {
       </div>
 
       <div className="mb-3 flex flex-wrap gap-1">
-        {(["ALL", ...PAYOUT_PLATFORMS] as const).map((key) => (
+        {["ALL", ...chips].map((key) => (
           <button
             key={key}
             type="button"
@@ -159,7 +170,7 @@ export function PayoutsListPage() {
           <div className="p-8 text-center text-sm text-slate-500">
             {search
               ? `No payouts match “${search}”.`
-              : "Nothing in this range. Log this week’s Swiggy or Zomato payout."}
+              : "Nothing in this range. Log this week’s payout."}
           </div>
         )}
         {!isLoading && rows.length > 0 && (

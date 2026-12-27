@@ -14,24 +14,37 @@ import {
   requireBooksWrite,
 } from "./books.shared.js";
 import {
+  canonicalPlatform,
   getPayout,
   getPlatformPayoutTotals,
-  PAYOUT_PLATFORMS,
+  listOutlets,
+  requireActiveOutlet,
+  serializeOutlet,
   serializePayout,
+  snapshotFromOutlet,
   voidPayout,
 } from "./payout.service.js";
 
 export const adminPayoutRouter = Router();
 
-const platformEnum = z.enum(PAYOUT_PLATFORMS);
+const outletBodySchema = z.object({
+  platform: z.string().trim().min(1).max(40),
+  companyName: z.string().trim().min(1).max(120),
+  restaurantId: z.string().trim().min(1).max(80),
+  label: z
+    .string()
+    .trim()
+    .max(80)
+    .optional()
+    .nullable()
+    .transform((v) => v || null),
+});
 
 const payoutBodySchema = z
   .object({
-    platform: platformEnum,
+    outletId: z.string().trim().min(1),
     payoutDate: z.string().trim(),
     amount: z.coerce.number().positive(),
-    companyName: z.string().trim().min(1).max(120),
-    restaurantId: z.string().trim().min(1).max(80),
     periodFrom: z.string().trim().optional().nullable(),
     periodTo: z.string().trim().optional().nullable(),
     notes: z
@@ -46,18 +59,10 @@ const payoutBodySchema = z
     const from = data.periodFrom?.trim() || "";
     const to = data.periodTo?.trim() || "";
     if (from && !to) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["periodTo"],
-        message: "Add the week end date",
-      });
+      ctx.addIssue({ code: "custom", path: ["periodTo"], message: "Add the week end date" });
     }
     if (to && !from) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["periodFrom"],
-        message: "Add the week start date",
-      });
+      ctx.addIssue({ code: "custom", path: ["periodFrom"], message: "Add the week start date" });
     }
     if (from && to && from > to) {
       ctx.addIssue({
@@ -74,12 +79,90 @@ function periodDates(from?: string | null, to?: string | null) {
   return { periodFrom: start, periodTo: end };
 }
 
+adminPayoutRouter.get("/outlets", async (req, res) => {
+  res.json(await listOutlets(req.query.includeArchived === "1"));
+});
+
+adminPayoutRouter.post("/outlets", async (req, res) => {
+  requireBooksWrite(req as AuthenticatedRequest);
+  const parsed = outletBodySchema.safeParse(req.body);
+  if (!parsed.success) throw HttpError.badRequest("Invalid restaurant", parsed.error.flatten());
+  const platform = canonicalPlatform(parsed.data.platform);
+  const restaurantId = parsed.data.restaurantId;
+  const existing = await prisma.payoutOutlet.findUnique({
+    where: { platform_restaurantId: { platform, restaurantId } },
+  });
+  if (existing && !existing.archivedAt) {
+    throw HttpError.conflict("That restaurant ID is already saved for this platform");
+  }
+  if (existing?.archivedAt) {
+    const restored = await prisma.payoutOutlet.update({
+      where: { id: existing.id },
+      data: {
+        companyName: parsed.data.companyName,
+        label: parsed.data.label,
+        archivedAt: null,
+      },
+    });
+    res.status(201).json(serializeOutlet(restored));
+    return;
+  }
+  const created = await prisma.payoutOutlet.create({
+    data: {
+      platform,
+      companyName: parsed.data.companyName,
+      restaurantId,
+      label: parsed.data.label,
+    },
+  });
+  res.status(201).json(serializeOutlet(created));
+});
+
+adminPayoutRouter.patch("/outlets/:id", async (req, res) => {
+  requireBooksWrite(req as AuthenticatedRequest);
+  const id = req.params.id ?? "";
+  const existing = await prisma.payoutOutlet.findUnique({ where: { id } });
+  if (!existing) throw HttpError.notFound("Restaurant not found");
+  const parsed = outletBodySchema.safeParse(req.body);
+  if (!parsed.success) throw HttpError.badRequest("Invalid restaurant", parsed.error.flatten());
+  const platform = canonicalPlatform(parsed.data.platform);
+  const restaurantId = parsed.data.restaurantId;
+  const clash = await prisma.payoutOutlet.findUnique({
+    where: { platform_restaurantId: { platform, restaurantId } },
+  });
+  if (clash && clash.id !== id) {
+    throw HttpError.conflict("That restaurant ID is already saved for this platform");
+  }
+  const updated = await prisma.payoutOutlet.update({
+    where: { id },
+    data: {
+      platform,
+      companyName: parsed.data.companyName,
+      restaurantId,
+      label: parsed.data.label,
+    },
+  });
+  res.json(serializeOutlet(updated));
+});
+
+adminPayoutRouter.post("/outlets/:id/archive", async (req, res) => {
+  requireBooksWrite(req as AuthenticatedRequest);
+  const id = req.params.id ?? "";
+  const existing = await prisma.payoutOutlet.findUnique({ where: { id } });
+  if (!existing) throw HttpError.notFound("Restaurant not found");
+  if (existing.archivedAt) throw HttpError.badRequest("Already archived");
+  const row = await prisma.payoutOutlet.update({
+    where: { id },
+    data: { archivedAt: new Date() },
+  });
+  res.json(serializeOutlet(row));
+});
+
 adminPayoutRouter.get("/companies", async (_req, res) => {
-  const rows = await prisma.platformPayout.findMany({
-    where: { voidedAt: null },
+  const rows = await prisma.payoutOutlet.findMany({
+    where: { archivedAt: null },
     select: { companyName: true },
-    orderBy: { updatedAt: "desc" },
-    take: 200,
+    orderBy: { companyName: "asc" },
   });
   const seen = new Set<string>();
   const items: string[] = [];
@@ -91,7 +174,6 @@ adminPayoutRouter.get("/companies", async (_req, res) => {
     seen.add(key);
     items.push(name);
   }
-  items.sort((a, b) => a.localeCompare(b));
   res.json({ items });
 });
 
@@ -105,10 +187,8 @@ adminPayoutRouter.get("/", async (req, res) => {
   const { page, pageSize, skip } = pageParams(req.query);
   const from = optionalDateKey(req.query.from);
   const to = optionalDateKey(req.query.to);
-  const platformRaw = typeof req.query.platform === "string" ? req.query.platform : "";
-  const platform = PAYOUT_PLATFORMS.includes(platformRaw as (typeof PAYOUT_PLATFORMS)[number])
-    ? (platformRaw as (typeof PAYOUT_PLATFORMS)[number])
-    : undefined;
+  const platformRaw = typeof req.query.platform === "string" ? req.query.platform.trim() : "";
+  const platform = platformRaw ? canonicalPlatform(platformRaw) : undefined;
   const company = typeof req.query.company === "string" ? req.query.company.trim() : "";
   const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
 
@@ -137,13 +217,14 @@ adminPayoutRouter.get("/", async (req, res) => {
           OR: [
             { companyName: { contains: search, mode: "insensitive" } },
             { restaurantId: { contains: search, mode: "insensitive" } },
+            { platform: { contains: search, mode: "insensitive" } },
             { notes: { contains: search, mode: "insensitive" } },
           ],
         }
       : {}),
   };
 
-  const [rows, total, sum] = await Promise.all([
+  const [rows, total, sum, platformRows] = await Promise.all([
     prisma.platformPayout.findMany({
       where,
       orderBy: [{ payoutDate: "desc" }, { createdAt: "desc" }],
@@ -155,11 +236,18 @@ adminPayoutRouter.get("/", async (req, res) => {
       where: { ...where, voidedAt: null },
       _sum: { amount: true },
     }),
+    prisma.platformPayout.findMany({
+      where: { voidedAt: null },
+      distinct: ["platform"],
+      select: { platform: true },
+      orderBy: { platform: "asc" },
+    }),
   ]);
 
   res.json({
     ...pageJson(rows.map(serializePayout), total, page, pageSize),
     sum: money(sum._sum.amount ?? 0),
+    platforms: platformRows.map((r) => r.platform),
   });
 });
 
@@ -171,14 +259,13 @@ adminPayoutRouter.post("/", async (req, res) => {
   const staff = requireBooksWrite(req as AuthenticatedRequest);
   const parsed = payoutBodySchema.safeParse(req.body);
   if (!parsed.success) throw HttpError.badRequest("Invalid payout", parsed.error.flatten());
+  const outlet = await requireActiveOutlet(parsed.data.outletId);
   const { periodFrom, periodTo } = periodDates(parsed.data.periodFrom, parsed.data.periodTo);
   const created = await prisma.platformPayout.create({
     data: {
-      platform: parsed.data.platform,
+      ...snapshotFromOutlet(outlet),
       payoutDate: parseDateKey(parsed.data.payoutDate),
       amount: parsed.data.amount,
-      companyName: parsed.data.companyName,
-      restaurantId: parsed.data.restaurantId,
       periodFrom,
       periodTo,
       notes: parsed.data.notes,
@@ -196,15 +283,14 @@ adminPayoutRouter.patch("/:id", async (req, res) => {
   if (existing.voidedAt) throw HttpError.badRequest("Voided payouts cannot be edited");
   const parsed = payoutBodySchema.safeParse(req.body);
   if (!parsed.success) throw HttpError.badRequest("Invalid payout", parsed.error.flatten());
+  const outlet = await requireActiveOutlet(parsed.data.outletId);
   const { periodFrom, periodTo } = periodDates(parsed.data.periodFrom, parsed.data.periodTo);
   const updated = await prisma.platformPayout.update({
     where: { id },
     data: {
-      platform: parsed.data.platform,
+      ...snapshotFromOutlet(outlet),
       payoutDate: parseDateKey(parsed.data.payoutDate),
       amount: parsed.data.amount,
-      companyName: parsed.data.companyName,
-      restaurantId: parsed.data.restaurantId,
       periodFrom,
       periodTo,
       notes: parsed.data.notes,

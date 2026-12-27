@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import {
@@ -11,15 +11,17 @@ import {
 import { toInputDate } from "@/lib/dateRange";
 import { useStaffPermission } from "@/lib/permissions";
 import {
-  PAYOUT_PLATFORMS,
+  SUGGESTED_PLATFORMS,
   useAdminPayout,
+  useCreateOutlet,
   useCreatePayout,
   usePayoutCompanies,
+  usePayoutOutlets,
   useUpdatePayout,
   useVoidPayout,
-  type PayoutPlatform,
 } from "@/hooks/useAdminPayouts";
-import { platformLabel } from "@/pages/payouts/payout-ui";
+import { PayoutOutletFields } from "@/pages/payouts/PayoutOutletFields";
+import { outletOptionLabel, uniquePlatforms } from "@/pages/payouts/payout-ui";
 
 export function PayoutFormPage() {
   const { id } = useParams<{ id: string }>();
@@ -40,22 +42,22 @@ export function PayoutFormPage() {
       initial={
         existing.data
           ? {
+              outletId: existing.data.outletId ?? "",
               platform: existing.data.platform,
+              restaurantId: existing.data.restaurantId,
               payoutDate: existing.data.payoutDate,
               amount: String(existing.data.amount),
-              companyName: existing.data.companyName,
-              restaurantId: existing.data.restaurantId,
               periodFrom: existing.data.periodFrom ?? "",
               periodTo: existing.data.periodTo ?? "",
               notes: existing.data.notes ?? "",
               voidedAt: existing.data.voidedAt,
             }
           : {
-              platform: "SWIGGY",
+              outletId: "",
+              platform: "",
+              restaurantId: "",
               payoutDate: toInputDate(new Date()),
               amount: "",
-              companyName: "",
-              restaurantId: "",
               periodFrom: "",
               periodTo: "",
               notes: "",
@@ -72,11 +74,11 @@ function PayoutForm({
 }: {
   payoutId?: string;
   initial: {
-    platform: PayoutPlatform;
+    outletId: string;
+    platform: string;
+    restaurantId: string;
     payoutDate: string;
     amount: string;
-    companyName: string;
-    restaurantId: string;
     periodFrom: string;
     periodTo: string;
     notes: string;
@@ -93,19 +95,84 @@ function PayoutForm({
   const create = useCreatePayout();
   const update = useUpdatePayout();
   const voidPayout = useVoidPayout();
+  const createOutlet = useCreateOutlet();
+  const outlets = usePayoutOutlets();
   const companies = usePayoutCompanies();
-  const [platform, setPlatform] = useState<PayoutPlatform>(initial.platform);
+  const items = outlets.data?.items ?? [];
+  const matchedId = useMemo(() => {
+    if (initial.outletId && items.some((o) => o.id === initial.outletId)) {
+      return initial.outletId;
+    }
+    const match = items.find(
+      (o) =>
+        o.restaurantId === initial.restaurantId &&
+        o.platform.toLowerCase() === initial.platform.toLowerCase(),
+    );
+    return match?.id ?? "";
+  }, [initial.outletId, initial.platform, initial.restaurantId, items]);
+
+  const [outletId, setOutletId] = useState("");
   const [payoutDate, setPayoutDate] = useState(initial.payoutDate);
   const [amount, setAmount] = useState(initial.amount);
-  const [companyName, setCompanyName] = useState(initial.companyName);
-  const [restaurantId, setRestaurantId] = useState(initial.restaurantId);
   const [periodFrom, setPeriodFrom] = useState(initial.periodFrom);
   const [periodTo, setPeriodTo] = useState(initial.periodTo);
   const [notes, setNotes] = useState(initial.notes);
+  const [adding, setAdding] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [newPlatform, setNewPlatform] = useState("");
+  const [newCompany, setNewCompany] = useState("");
+  const [newRestaurantId, setNewRestaurantId] = useState("");
+  const [newLabel, setNewLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
   const voided = Boolean(initial.voidedAt);
   const pending = create.isPending || update.isPending;
   const readOnly = !canWrite || voided;
+  const platforms = uniquePlatforms(SUGGESTED_PLATFORMS, outlets.data?.platforms);
+
+  useEffect(() => {
+    if (ready || outlets.isLoading) return;
+    setReady(true);
+    if (matchedId) setOutletId(matchedId);
+    else if (items.length === 0) setAdding(true);
+  }, [ready, outlets.isLoading, matchedId, items.length]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, typeof items>();
+    for (const row of items) {
+      const list = map.get(row.platform) ?? [];
+      list.push(row);
+      map.set(row.platform, list);
+    }
+    return [...map.entries()];
+  }, [items]);
+
+  const saveOutlet = () => {
+    setError(null);
+    if (!newPlatform.trim() || !newCompany.trim() || !newRestaurantId.trim()) {
+      setError("Fill platform, company, and restaurant ID.");
+      return;
+    }
+    createOutlet.mutate(
+      {
+        platform: newPlatform.trim(),
+        companyName: newCompany.trim(),
+        restaurantId: newRestaurantId.trim(),
+        label: newLabel.trim() || null,
+      },
+      {
+        onSuccess: (row) => {
+          setOutletId(row.id);
+          setAdding(false);
+          setNewPlatform("");
+          setNewCompany("");
+          setNewRestaurantId("");
+          setNewLabel("");
+        },
+        onError: (err) =>
+          setError(err instanceof Error ? err.message : "Could not save restaurant"),
+      },
+    );
+  };
 
   return (
     <div className="min-w-0">
@@ -119,7 +186,7 @@ function PayoutForm({
         {payoutId ? "Edit payout" : "Log a payout"}
       </h1>
       <p className="mt-1 text-sm text-slate-500">
-        Type the weekly settlement from Swiggy or Zomato. The amount is added to Total sales.
+        Pick the restaurant, then type the amount that landed. Counted in Total sales.
       </p>
       {voided && <p className="mt-1 text-sm text-slate-500">Voided — not in Total sales.</p>}
 
@@ -128,17 +195,17 @@ function PayoutForm({
         onSubmit={(e) => {
           e.preventDefault();
           setError(null);
+          if (adding) {
+            saveOutlet();
+            return;
+          }
           const n = Number(amount);
           if (!(n > 0)) {
             setError("Enter the payout amount.");
             return;
           }
-          if (!companyName.trim()) {
-            setError("Enter the cloud kitchen / company name.");
-            return;
-          }
-          if (!restaurantId.trim()) {
-            setError("Enter the restaurant ID.");
+          if (!outletId) {
+            setError("Pick a restaurant, or add one first.");
             return;
           }
           if ((periodFrom && !periodTo) || (periodTo && !periodFrom)) {
@@ -150,11 +217,9 @@ function PayoutForm({
             return;
           }
           const body = {
-            platform,
+            outletId,
             payoutDate,
             amount: n,
-            companyName: companyName.trim(),
-            restaurantId: restaurantId.trim(),
             periodFrom: periodFrom || null,
             periodTo: periodTo || null,
             notes: notes.trim() || null,
@@ -176,26 +241,90 @@ function PayoutForm({
         }}
       >
         <fieldset disabled={readOnly} className="grid gap-3 sm:grid-cols-2">
-          <Field label="Platform" required>
+          <Field
+            label="Restaurant"
+            required
+            className="sm:col-span-2"
+            hint={
+              items.length === 0 ? "Save the restaurant ID once; it barely changes." : undefined
+            }
+          >
             <select
-              value={platform}
-              onChange={(e) => setPlatform(e.target.value as PayoutPlatform)}
+              value={outletId}
+              onChange={(e) => {
+                setOutletId(e.target.value);
+                if (e.target.value) setAdding(false);
+              }}
               className={selectClass}
+              required={!adding}
             >
-              {PAYOUT_PLATFORMS.map((p) => (
-                <option key={p} value={p}>
-                  {platformLabel(p)}
-                </option>
+              <option value="">
+                {items.length ? "Pick a restaurant" : "Add a restaurant first"}
+              </option>
+              {grouped.map(([platform, rows]) => (
+                <optgroup key={platform} label={platform}>
+                  {rows.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {outletOptionLabel(row)}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </Field>
+          {canWrite && !voided && (
+            <div className="sm:col-span-2">
+              {adding ? (
+                <div className="grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+                  <p className="text-xs font-medium tracking-wide text-slate-500 uppercase sm:col-span-2">
+                    New restaurant
+                  </p>
+                  <PayoutOutletFields
+                    listId="payout-new-outlet"
+                    platforms={platforms}
+                    companies={companies.data?.items ?? []}
+                    platform={newPlatform}
+                    companyName={newCompany}
+                    restaurantId={newRestaurantId}
+                    label={newLabel}
+                    onPlatform={setNewPlatform}
+                    onCompanyName={setNewCompany}
+                    onRestaurantId={setNewRestaurantId}
+                    onLabel={setNewLabel}
+                  />
+                  <div className="flex flex-wrap gap-2 sm:col-span-2">
+                    <button type="submit" disabled={createOutlet.isPending} className={submitClass}>
+                      {createOutlet.isPending ? "Saving…" : "Save restaurant"}
+                    </button>
+                    {items.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAdding(false)}
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-white"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAdding(true)}
+                  className="text-sm font-medium text-brand-600 hover:text-brand-700"
+                >
+                  Add restaurant
+                </button>
+              )}
+            </div>
+          )}
           <Field label="Payout date" hint="The day the money landed" required>
             <input
               type="date"
               value={payoutDate}
               onChange={(e) => setPayoutDate(e.target.value)}
               className={inputClass}
-              required
+              required={!adding}
             />
           </Field>
           <Field label="Amount" required>
@@ -205,31 +334,7 @@ function PayoutForm({
               onChange={(e) => setAmount(e.target.value)}
               placeholder="0"
               className={inputClass}
-              required
-            />
-          </Field>
-          <Field label="Company / cloud kitchen" required>
-            <input
-              list="payout-companies"
-              value={companyName}
-              onChange={(e) => setCompanyName(e.target.value)}
-              placeholder="Keyafe"
-              className={inputClass}
-              required
-            />
-            <datalist id="payout-companies">
-              {(companies.data?.items ?? []).map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-          </Field>
-          <Field label="Restaurant ID" required>
-            <input
-              value={restaurantId}
-              onChange={(e) => setRestaurantId(e.target.value)}
-              placeholder="Outlet ID on Swiggy / Zomato"
-              className={inputClass}
-              required
+              required={!adding}
             />
           </Field>
           <div className="grid grid-cols-2 gap-3 sm:col-span-2 sm:max-w-lg">
@@ -262,7 +367,7 @@ function PayoutForm({
 
         {error && <p className="text-sm text-red-700">{error}</p>}
 
-        {canWrite && !voided && (
+        {canWrite && !voided && !adding && (
           <div className="flex flex-wrap items-center gap-2">
             <button type="submit" disabled={pending} className={submitClass}>
               {pending ? "Saving…" : payoutId ? "Save payout" : "Log payout"}
