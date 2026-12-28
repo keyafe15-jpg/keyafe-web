@@ -11,7 +11,7 @@ import {
 } from "@/hooks/useAdminOrderLinks";
 import { useFlavours } from "@/hooks/useFlavours";
 import { Field, inputClass, textareaClass, submitClass } from "@/components/form/Field";
-import { ManualDiscountFields } from "@/components/form/ManualDiscountFields";
+import { OrderDiscountOnTotal } from "@/components/form/ManualDiscountFields";
 import { DeliveryPaidToField } from "@/components/form/DeliveryPaidToField";
 import { manualDiscountRupees, type ManualDiscountType } from "@/lib/manualDiscount";
 import {
@@ -56,9 +56,7 @@ export function OrderLinkFormPage() {
   const { data: flavours = [] } = useFlavours();
   const { data: allToppings = [] } = useAdminToppings();
   const { data: allAddons = [] } = useAdminAddons();
-  const [initialDraft] = useState(() =>
-    isEdit ? null : readDraft<LinkDraft>(LINK_DRAFT_KEY),
-  );
+  const [initialDraft] = useState(() => (isEdit ? null : readDraft<LinkDraft>(LINK_DRAFT_KEY)));
   const { items, setItems, patchItem, removeItem, addItem } = useOrderItemsState(
     "CUSTOM",
     initialDraft ? restoreItems(initialDraft.items) : undefined,
@@ -293,16 +291,17 @@ export function OrderLinkFormPage() {
             removeItem={removeItem}
             addItem={addItem}
             onReorder={setItems}
+            footer={
+              <OrderDiscountOnTotal
+                subtotal={itemsTotal}
+                discount={discount}
+                type={discountType}
+                value={discountValue}
+                onType={setDiscountType}
+                onValue={setDiscountValue}
+              />
+            }
           />
-
-          <Section title="Discount (optional)" subtitle="Applies to items only, not delivery.">
-            <ManualDiscountFields
-              type={discountType}
-              value={discountValue}
-              onType={setDiscountType}
-              onValue={setDiscountValue}
-            />
-          </Section>
 
           <Section
             title="Delivery (optional)"

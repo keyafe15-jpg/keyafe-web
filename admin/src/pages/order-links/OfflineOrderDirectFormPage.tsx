@@ -11,10 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useCreateOfflineOrder } from "@/hooks/useOfflineOrders";
-import {
-  useCreateOrderLink,
-  useOnlinePaymentAvailable,
-} from "@/hooks/useAdminOrderLinks";
+import { useCreateOrderLink, useOnlinePaymentAvailable } from "@/hooks/useAdminOrderLinks";
 import { useCreateProduct } from "@/hooks/useAdminProducts";
 import { OrderLinkCreatedView } from "@/pages/order-links/OrderLinkFormPage";
 import { orderLinkUrl } from "@/lib/storefront";
@@ -29,7 +26,7 @@ import {
   submitClass,
   textareaClass,
 } from "@/components/form/Field";
-import { ManualDiscountFields } from "@/components/form/ManualDiscountFields";
+import { OrderDiscountOnTotal } from "@/components/form/ManualDiscountFields";
 import { DeliveryPaidToField } from "@/components/form/DeliveryPaidToField";
 import { manualDiscountRupees, type ManualDiscountType } from "@/lib/manualDiscount";
 import {
@@ -53,7 +50,17 @@ import {
   compactAddressInputClass,
 } from "@/components/address/CompactAddressFields";
 import type { ParsedPlace } from "@/components/address/AddressPlacesSearch";
-import { riderSearchQuery } from "@keyafe/shared";
+import {
+  addressSummary,
+  completedOrderSteps,
+  riderSearchQuery,
+  summarizeNamedQty,
+  useOrderSteps,
+  type OrderStepId,
+  type OrderStepRecapLine,
+} from "@keyafe/shared";
+import { OrderStepIconButton, OrderStepper } from "@/components/order/OrderStepper";
+import { OrderStepRecap } from "@/components/order/OrderStepRecap";
 import { CustomerLookupField } from "@/components/form/CustomerLookup";
 import {
   emptyPaymentLine,
@@ -169,6 +176,7 @@ export function OfflineOrderDirectFormPage() {
   const [customerName, setCustomerName] = useState(initialDraft?.customerName ?? "");
   const [customerPhone, setCustomerPhone] = useState(initialDraft?.customerPhone ?? "");
   const [customerEmail, setCustomerEmail] = useState(initialDraft?.customerEmail ?? "");
+  const [showEmail, setShowEmail] = useState(Boolean(initialDraft?.customerEmail));
   const [recipientIsCustomer, setRecipientIsCustomer] = useState(
     initialDraft?.recipientIsCustomer ?? true,
   );
@@ -181,7 +189,9 @@ export function OfflineOrderDirectFormPage() {
   const [billLine1, setBillLine1] = useState(initialDraft?.billLine1 ?? "");
   const [billLine2, setBillLine2] = useState(initialDraft?.billLine2 ?? "");
   const [billLandmark, setBillLandmark] = useState(initialDraft?.billLandmark ?? "");
-  const [billMapSearchQuery, setBillMapSearchQuery] = useState(initialDraft?.billMapSearchQuery ?? "");
+  const [billMapSearchQuery, setBillMapSearchQuery] = useState(
+    initialDraft?.billMapSearchQuery ?? "",
+  );
   const [billPincode, setBillPincode] = useState(initialDraft?.billPincode ?? "");
   const [isBusinessOrder, setIsBusinessOrder] = useState(initialDraft?.isBusinessOrder ?? false);
   const [customerCompanyName, setCustomerCompanyName] = useState(
@@ -506,24 +516,33 @@ export function OfflineOrderDirectFormPage() {
         ? grandTotal
         : Math.max(grandTotal - collectedNow, 0);
 
-  const addressIssue = ((): string | null => {
-    if (fulfillment === "PICKUP") return null;
-    if (line1.trim().length < 3) return "Add address line 1";
-    if (!/^\d{6}$/.test(pincode)) return "Enter a 6-digit pincode";
-    if (pincodeChecking) return "Checking pincode…";
-    if (!recipientIsCustomer) {
+  // Only checked when the GST block is open, so ordinary orders are unaffected.
+  const gstinError = isBusinessOrder ? gstinIssue(customerGstin) : null;
+
+  const youIssue = ((): string | null => {
+    if (isLink) return null;
+    if (customerName.trim().length < 2) return "Add customer name";
+    if (!/^[0-9+\-\s]{7,15}$/.test(customerPhone.trim())) return "Enter a valid customer phone";
+    if (isBusinessOrder && customerCompanyName.trim().length < 2) return "Add company name";
+    if (gstinError !== null) return "Fix the GSTIN";
+    if (fulfillment === "DELIVERY" && !recipientIsCustomer) {
       if (recipientName.trim().length < 2) return "Add recipient name";
       if (!/^[0-9+\-\s]{7,15}$/.test(deliveryPhone.trim())) return "Enter a valid recipient phone";
     }
+    return null;
+  })();
+
+  const addressIssue = ((): string | null => {
+    if (isLink || fulfillment === "PICKUP") return null;
+    if (line1.trim().length < 3) return "Add address line 1";
+    if (!/^\d{6}$/.test(pincode)) return "Enter a 6-digit pincode";
+    if (pincodeChecking) return "Checking pincode…";
     if (!billingSameAsDelivery) {
       if (billLine1.trim().length < 3) return "Add billing address line 1";
       if (!/^\d{6}$/.test(billPincode)) return "Enter a 6-digit billing pincode";
     }
     return null;
   })();
-
-  // Only checked when the GST block is open, so ordinary orders are unaffected.
-  const gstinError = isBusinessOrder ? gstinIssue(customerGstin) : null;
 
   /** First thing stopping submit, in form order — shown as the button's tooltip. */
   const submitBlocker = ((): string | null => {
@@ -533,10 +552,7 @@ export function OfflineOrderDirectFormPage() {
       if (uploading) return "Uploading…";
       return null;
     }
-    if (customerName.trim().length < 2) return "Add customer name";
-    if (!/^[0-9+\-\s]{7,15}$/.test(customerPhone.trim())) return "Enter a valid customer phone";
-    if (isBusinessOrder && customerCompanyName.trim().length < 2) return "Add company name";
-    if (gstinError !== null) return "Fix the GSTIN";
+    if (youIssue) return youIssue;
     if (!deliveryDate) return `Pick a ${fulfillment === "PICKUP" ? "pickup" : "delivery"} date`;
     if (addressIssue) return addressIssue;
     if (!advanceValid) {
@@ -549,12 +565,98 @@ export function OfflineOrderDirectFormPage() {
     return null;
   })();
 
+  const stepIssue = (id: OrderStepId): string | null => {
+    switch (id) {
+      case "order":
+        return orderItemsIssue(items);
+      case "when":
+        return deliveryDate
+          ? null
+          : `Pick a ${fulfillment === "PICKUP" ? "pickup" : "delivery"} date`;
+      case "you":
+        return youIssue;
+      case "address":
+        return addressIssue;
+      case "pay":
+        if (isLink) return uploading ? "Uploading…" : null;
+        if (!advanceValid) {
+          return paymentPlan === "FULL"
+            ? "Payment lines must add up to the total"
+            : "Add the amount collected now";
+        }
+        if (uploading) return "Uploading…";
+        return null;
+    }
+  };
+
+  const orderSteps = useOrderSteps({
+    mode: isLink ? "link" : "place",
+    fulfillment,
+    isStepValid: (id) => stepIssue(id) === null,
+  });
+
   const canSubmit = submitBlocker === null;
-  const pending =
-    create.isPending || createLink.isPending || addingProducts;
-  const showBlocker = submitBlocker !== null && !uploading && !pending;
+  const pending = create.isPending || createLink.isPending || addingProducts;
 
   const slot = useMemo(() => TIME_SLOTS.find((s) => s.key === slotKey) ?? TIME_SLOTS[0], [slotKey]);
+
+  const recapLines = useMemo<OrderStepRecapLine[]>(() => {
+    return completedOrderSteps(orderSteps.steps, orderSteps.current).map((id) => {
+      switch (id) {
+        case "order":
+          return {
+            id,
+            label: orderSteps.labels.order,
+            value: summarizeNamedQty(
+              items.map((it, i) => ({
+                name: it.productName.trim() || `Item ${i + 1}`,
+                qty: Number(it.qty) || 0,
+              })),
+            ),
+          };
+        case "when":
+          return {
+            id,
+            label: orderSteps.labels.when,
+            value: [
+              fulfillment === "PICKUP" ? "Pickup" : "Delivery",
+              deliveryDate ? formatDay(deliveryDate) : null,
+              slot.label,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          };
+        case "you":
+          return {
+            id,
+            label: orderSteps.labels.you,
+            value: [customerName.trim(), customerPhone.trim()].filter(Boolean).join(" · ") || "—",
+          };
+        case "address":
+          return {
+            id,
+            label: orderSteps.labels.address,
+            value: addressSummary(line1, line2, landmark, pincode),
+          };
+        case "pay":
+          return { id, label: orderSteps.labels.pay, value: "—" };
+      }
+    });
+  }, [
+    orderSteps.steps,
+    orderSteps.current,
+    orderSteps.labels,
+    items,
+    fulfillment,
+    deliveryDate,
+    slot.label,
+    customerName,
+    customerPhone,
+    line1,
+    line2,
+    landmark,
+    pincode,
+  ]);
 
   const submit = async () => {
     setError(null);
@@ -624,9 +726,7 @@ export function OfflineOrderDirectFormPage() {
         setUploading(true);
         for (const line of paymentLines) {
           const amount =
-            paymentPlan === "FULL" &&
-            paymentLines.length === 1 &&
-            line.amount.trim() === ""
+            paymentPlan === "FULL" && paymentLines.length === 1 && line.amount.trim() === ""
               ? grandTotal
               : Number(line.amount) || 0;
           if (amount <= 0) continue;
@@ -752,8 +852,20 @@ export function OfflineOrderDirectFormPage() {
             ? "Save past order"
             : "Place order";
 
+  const primaryIssue = orderSteps.isLast
+    ? submitBlocker
+    : orderSteps.canAdvance
+      ? null
+      : stepIssue(orderSteps.current);
+  const showPrimaryBlocker = primaryIssue !== null && !uploading && !pending;
+  const primaryLabel = orderSteps.isLast ? submitLabel : "Next";
+  const onPrimary = () => {
+    if (orderSteps.isLast) void submit();
+    else orderSteps.goNext();
+  };
+
   return (
-    <div className="pb-28 lg:pb-24">
+    <div>
       <Link
         to="/offline-orders"
         className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-brand-500"
@@ -785,158 +897,93 @@ export function OfflineOrderDirectFormPage() {
         />
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-4 sm:mt-6 sm:gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="space-y-4 sm:space-y-6">
+      <OrderStepper
+        className="mt-4 sm:mt-6"
+        steps={orderSteps.steps.map((id) => ({ id, label: orderSteps.labels[id] }))}
+        currentId={orderSteps.current}
+        onJump={orderSteps.jumpTo}
+        onBack={orderSteps.goBack}
+        isFirst={orderSteps.isFirst}
+        title={orderSteps.title}
+        recap={<OrderStepRecap lines={recapLines} onEdit={orderSteps.jumpTo} />}
+        asideClassName="hidden lg:block"
+        footerClassName="lg:hidden"
+        aside={
+          <div>
+            <OfflineOrderSummary
+              items={items}
+              subtotal={subtotal}
+              discount={discount}
+              discountType={discountType}
+              discountValue={discountValue}
+              isLink={isLink}
+              deliveryFeeInput={deliveryFeeInput}
+              deliveryPaidToRider={deliveryPaidToRider}
+              deliveryPriced={deliveryPriced}
+              deliveryFee={deliveryFee}
+              gstOnTop={gstOnTop}
+              grandTotal={grandTotal}
+              paymentPlan={paymentPlan}
+              pendingAmount={pendingAmount}
+              collectedNow={collectedNow}
+              error={error}
+            />
+            <div className="mt-3 flex items-center gap-3">
+              {!orderSteps.isFirst && (
+                <OrderStepIconButton direction="back" onClick={orderSteps.goBack} />
+              )}
+              <StepPrimaryButton
+                id="desktop-step-primary-blocker"
+                label={primaryLabel}
+                icon={!orderSteps.isLast}
+                issue={showPrimaryBlocker ? primaryIssue : null}
+                disabled={orderSteps.isLast ? !canSubmit || pending : pending}
+                onClick={onPrimary}
+              />
+            </div>
+          </div>
+        }
+        total={
+          <div className="min-w-0">
+            <p className="text-[11px] text-slate-500">Total</p>
+            <p className="text-base font-semibold text-slate-900 tabular-nums">
+              ₹{grandTotal.toFixed(gstOnTop > 0 ? 2 : 0)}
+            </p>
+          </div>
+        }
+        primary={(placement) => (
+          <StepPrimaryButton
+            id={placement === "inline" ? "inline-step-primary-blocker" : "step-primary-blocker"}
+            label={primaryLabel}
+            icon={!orderSteps.isLast}
+            issue={showPrimaryBlocker ? primaryIssue : null}
+            disabled={orderSteps.isLast ? !canSubmit || pending : pending}
+            onClick={onPrimary}
+          />
+        )}
+      >
+        {orderSteps.current === "order" && (
           <OrderItemsEditor
             items={items}
             patchItem={patchItem}
             removeItem={removeItem}
             addItem={addItem}
             onReorder={setItems}
+            footer={
+              <OrderDiscountOnTotal
+                subtotal={subtotal}
+                discount={discount}
+                type={discountType}
+                value={discountValue}
+                onType={setDiscountType}
+                onValue={setDiscountValue}
+              />
+            }
           />
+        )}
 
-          <Section title="Customer">
-            <div className={pairGrid}>
-              <Field
-                label="Name"
-                required={!isLink}
-                hint="Type to search past customers"
-              >
-                <CustomerLookupField
-                  value={customerName}
-                  onChange={setCustomerName}
-                  onSelect={applyCustomerHit}
-                  placeholder="Aarav Kumar"
-                />
-              </Field>
-              <Field
-                label="Phone"
-                required={!isLink}
-                hint="Type to search by number"
-              >
-                <CustomerLookupField
-                  type="tel"
-                  value={customerPhone}
-                  onChange={setCustomerPhone}
-                  onSelect={applyCustomerHit}
-                  placeholder="9876543210"
-                />
-              </Field>
-              {!isLink && (
-                <Field label="Email" className="col-span-2">
-                  <input
-                    type="email"
-                    value={customerEmail}
-                    onChange={(e) => setCustomerEmail(e.target.value)}
-                    placeholder="Optional — gets the confirmation email"
-                    className={inputClass}
-                  />
-                </Field>
-              )}
-
-              {!isLink && (
-              <CheckboxRow
-                checked={isBusinessOrder}
-                onChange={setIsBusinessOrder}
-                title="Business order — needs a GST invoice"
-              />
-              )}
-
-              {!isLink && isBusinessOrder && (
-                <>
-                  <Field label="Company name" required className="col-span-2 sm:col-span-1">
-                    <input
-                      value={customerCompanyName}
-                      onChange={(e) => setCustomerCompanyName(e.target.value)}
-                      placeholder="Registered business name"
-                      className={inputClass}
-                    />
-                  </Field>
-                  <Field
-                    label="GSTIN"
-                    required
-                    error={gstinError ?? undefined}
-                    className="col-span-2 sm:col-span-1"
-                  >
-                    <input
-                      value={customerGstin}
-                      onChange={(e) =>
-                        setCustomerGstin(normalizeGstin(e.target.value).slice(0, 15))
-                      }
-                      placeholder="27AAACR5055K1Z7"
-                      spellCheck={false}
-                      className={`${inputClass} font-mono tracking-wide`}
-                    />
-                  </Field>
-                </>
-              )}
-
-              {!isLink && fulfillment === "DELIVERY" && (
-                <>
-                  <CheckboxRow
-                    checked={recipientIsCustomer}
-                    onChange={setRecipientIsCustomer}
-                    title="Recipient is the customer"
-                    subtitle="Uncheck to deliver to someone else"
-                  />
-                  {!recipientIsCustomer && (
-                    <>
-                      <Field label="Recipient name" required>
-                        <input
-                          value={recipientName}
-                          onChange={(e) => setRecipientName(e.target.value)}
-                          placeholder="Who receives it"
-                          className={inputClass}
-                        />
-                      </Field>
-                      <Field label="Recipient phone" required>
-                        <input
-                          type="tel"
-                          value={deliveryPhone}
-                          onChange={(e) => setDeliveryPhone(e.target.value)}
-                          placeholder="9876543210"
-                          className={inputClass}
-                        />
-                      </Field>
-                      <CheckboxRow
-                        checked={isSurpriseGift}
-                        onChange={setIsSurpriseGift}
-                        title="Surprise gift"
-                        subtitle="Contact the buyer only, not the recipient"
-                      />
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-          </Section>
-
-          {isLink ? (
-          <Section
-            title="Delivery (optional)"
-            subtitle="Leave blank to use the customer’s pincode rate when they order."
-          >
-            <div className="space-y-3">
-              <Field
-                label="Fix delivery charge as"
-                hint="Rupees. Blank means we charge whatever the pincode table says."
-              >
-                <input
-                  inputMode="decimal"
-                  value={deliveryFeeInput}
-                  onChange={(e) => setDeliveryFeeInput(e.target.value.replace(/[^0-9.]/g, ""))}
-                  placeholder="e.g. 80"
-                  className={inputClass}
-                />
-              </Field>
-              <DeliveryPaidToField
-                paidToRider={deliveryPaidToRider}
-                onChange={setDeliveryPaidToRider}
-              />
-            </div>
-          </Section>
-          ) : (
-          <Section title={fulfillment === "DELIVERY" ? "Delivery" : "Pickup"}>
+        {orderSteps.current === "when" && (
+          <Section>
             <div className="grid grid-cols-2 gap-2">
               <ToggleButton
                 active={fulfillment === "DELIVERY"}
@@ -953,7 +1000,6 @@ export function OfflineOrderDirectFormPage() {
                 subtitle="From the store"
               />
             </div>
-
             <div className={cn(pairGrid, "mt-3")}>
               <Field label="Date" required>
                 <input
@@ -996,198 +1042,112 @@ export function OfflineOrderDirectFormPage() {
                   </p>
                 </>
               )}
+            </div>
+          </Section>
+        )}
 
+        {orderSteps.current === "you" && (
+          <Section>
+            <div className={pairGrid}>
+              <Field label="Name" required hint="Type to search past customers">
+                <CustomerLookupField
+                  value={customerName}
+                  onChange={setCustomerName}
+                  onSelect={applyCustomerHit}
+                  placeholder="Aarav Kumar"
+                />
+              </Field>
+              <Field label="Phone" required hint="Type to search by number">
+                <CustomerLookupField
+                  type="tel"
+                  value={customerPhone}
+                  onChange={setCustomerPhone}
+                  onSelect={applyCustomerHit}
+                  placeholder="9876543210"
+                />
+              </Field>
+              <CheckboxRow
+                checked={showEmail}
+                onChange={setShowEmail}
+                title="Add email"
+                subtitle="Optional — confirmation email"
+              />
+              {showEmail && (
+                <Field label="Email" className="col-span-2">
+                  <input
+                    type="email"
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    placeholder="Optional — gets the confirmation email"
+                    className={inputClass}
+                  />
+                </Field>
+              )}
+              <CheckboxRow
+                checked={isBusinessOrder}
+                onChange={setIsBusinessOrder}
+                title="Business order — needs a GST invoice"
+              />
+              {isBusinessOrder && (
+                <>
+                  <Field label="Company name" required className="col-span-2 sm:col-span-1">
+                    <input
+                      value={customerCompanyName}
+                      onChange={(e) => setCustomerCompanyName(e.target.value)}
+                      placeholder="Registered business name"
+                      className={inputClass}
+                    />
+                  </Field>
+                  <Field
+                    label="GSTIN"
+                    required
+                    error={gstinError ?? undefined}
+                    className="col-span-2 sm:col-span-1"
+                  >
+                    <input
+                      value={customerGstin}
+                      onChange={(e) =>
+                        setCustomerGstin(normalizeGstin(e.target.value).slice(0, 15))
+                      }
+                      placeholder="27AAACR5055K1Z7"
+                      spellCheck={false}
+                      className={`${inputClass} font-mono tracking-wide`}
+                    />
+                  </Field>
+                </>
+              )}
               {fulfillment === "DELIVERY" && (
                 <>
-                  {savedAddresses.length > 1 && (
-                    <Field label="Use address" className="col-span-2">
-                      <select
-                        value={pickedAddressId}
-                        onChange={(e) => {
-                          const addr = savedAddresses.find((a) => a.id === e.target.value);
-                          if (addr) applyLookupAddress(addr);
-                        }}
-                        className={selectClass}
-                      >
-                        <option value="">Choose a saved address</option>
-                        {savedAddresses.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.label} · {a.line1}
-                            {a.pincode ? ` · ${a.pincode}` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                  )}
-                  <CompactAddressFields
-                    searchValue={mapSearchQuery}
-                    onSearchChange={setMapSearchQuery}
-                    onPlaceSelect={(place) => {
-                      if (place.line1) setLine1(place.line1);
-                      if (place.pincode) {
-                        skipTableFeeRef.current = false;
-                        setLastChargedFee(null);
-                        setPincode(place.pincode);
-                      }
-                      setPickedPlace(place);
-                    }}
-                    line1={line1}
-                    line2={line2}
-                    landmark={landmark}
-                    pincode={pincode}
-                    onLine1={setLine1}
-                    onLine2={setLine2}
-                    onLandmark={setLandmark}
-                    onPincode={(value) => {
-                      skipTableFeeRef.current = false;
-                      setLastChargedFee(null);
-                      setPincode(value);
-                    }}
-                    line1Error={
-                      addressIssue === "Add address line 1" ? addressIssue : undefined
-                    }
-                    pincodeError={
-                      addressIssue === "Enter a 6-digit pincode" ? addressIssue : undefined
-                    }
-                    forceOpen={
-                      addressIssue === "Add address line 1" ||
-                      addressIssue === "Enter a 6-digit pincode"
-                    }
-                    besidePincode={
-                      <label className="min-w-0">
-                        <span className="mb-0.5 block text-[11px] font-medium text-slate-500">
-                          Delivery ₹
-                        </span>
-                        <input
-                          inputMode="decimal"
-                          value={deliveryFeeInput}
-                          onChange={(e) =>
-                            setDeliveryFeeInput(e.target.value.replace(/[^0-9.]/g, ""))
-                          }
-                          placeholder={unlistedPincode ? "Enter charge" : "From pincode"}
-                          className={compactAddressInputClass}
-                          disabled={!deliveryPriced}
-                        />
-                      </label>
-                    }
-                  />
-                  {pincode.trim().length > 0 && (pincodeChecking || pincodeInfo || pincodeError) && (
-                    <p
-                      className={cn(
-                        "col-span-2 -mt-1 text-xs",
-                        pincodeError
-                          ? "text-red-700"
-                          : unlistedPincode
-                            ? "text-amber-700"
-                            : "text-emerald-700",
-                        pincodeChecking && "text-slate-500",
-                      )}
-                    >
-                      {pincodeChecking
-                        ? "Checking pincode…"
-                        : pincodeError
-                          ? pincodeError
-                          : unlistedPincode
-                            ? `${pincode} isn't in your delivery pincodes. You can still place the order — enter a charge if you're charging for delivery.`
-                            : lastChargedFee != null
-                              ? `${pincodeInfo?.city ?? ""}${pincodeInfo?.area ? ` · ${pincodeInfo.area}` : ""} · last charged ₹${lastChargedFee.toFixed(0)} — edit if charging differently`
-                              : `${pincodeInfo?.city ?? ""}${pincodeInfo?.area ? ` · ${pincodeInfo.area}` : ""} · table rate ₹${Number(pincodeInfo?.deliveryFee ?? 0).toFixed(0)} — edit if charging differently`}
-                    </p>
-                  )}
-                  {unlistedPincode && canSavePincode && (
-                    <div className="col-span-2 space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
-                      <CheckboxRow
-                        checked={savePincode}
-                        onChange={setSavePincode}
-                        title={`Add ${pincode} to delivery pincodes`}
-                        subtitle={
-                          deliveryFeeInput.trim()
-                            ? `at ₹${deliveryFee.toFixed(0)}, so it fills in next time`
-                            : "at this charge, so it fills in next time"
-                        }
-                      />
-                      {savePincode && (
-                        <div className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3 sm:gap-x-4">
-                          <Field label="City" required>
-                            <input
-                              value={zoneCity}
-                              onChange={(e) => setZoneCity(e.target.value)}
-                              placeholder="Kolkata"
-                              className={inputClass}
-                            />
-                          </Field>
-                          <Field label="Area">
-                            <input
-                              value={zoneArea}
-                              onChange={(e) => setZoneArea(e.target.value)}
-                              placeholder="New Town"
-                              className={inputClass}
-                            />
-                          </Field>
-                          <Field label="District" className="col-span-2 sm:col-span-1">
-                            <select
-                              value={zoneDistrict}
-                              onChange={(e) => setZoneDistrict(e.target.value as DeliveryDistrict)}
-                              className={selectClass}
-                            >
-                              {DISTRICTS.map((d) => (
-                                <option key={d.value} value={d.value}>
-                                  {d.label}
-                                </option>
-                              ))}
-                            </select>
-                          </Field>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {deliveryPriced && (
-                    <DeliveryPaidToField
-                      paidToRider={deliveryPaidToRider}
-                      onChange={setDeliveryPaidToRider}
-                      className="col-span-2"
-                    />
-                  )}
-
                   <CheckboxRow
-                    checked={billingSameAsDelivery}
-                    onChange={setBillingSameAsDelivery}
-                    title="Billing address same as delivery"
+                    checked={recipientIsCustomer}
+                    onChange={setRecipientIsCustomer}
+                    title="Recipient is the customer"
+                    subtitle="Uncheck to deliver to someone else"
                   />
-
-                  {!billingSameAsDelivery && (
+                  {!recipientIsCustomer && (
                     <>
-                      <CompactAddressFields
-                        searchLabel="Billing address search"
-                        searchPlaceholder="Billing building or area"
-                        searchValue={billMapSearchQuery}
-                        onSearchChange={setBillMapSearchQuery}
-                        onPlaceSelect={(place) => {
-                          if (place.line1) setBillLine1(place.line1);
-                          if (place.pincode) setBillPincode(place.pincode);
-                        }}
-                        line1={billLine1}
-                        line2={billLine2}
-                        landmark={billLandmark}
-                        pincode={billPincode}
-                        onLine1={setBillLine1}
-                        onLine2={setBillLine2}
-                        onLandmark={setBillLandmark}
-                        onPincode={setBillPincode}
-                        line1Error={
-                          addressIssue === "Add billing address line 1"
-                            ? addressIssue
-                            : undefined
-                        }
-                        pincodeError={
-                          addressIssue === "Enter a 6-digit billing pincode"
-                            ? addressIssue
-                            : undefined
-                        }
-                        forceOpen={
-                          addressIssue === "Add billing address line 1" ||
-                          addressIssue === "Enter a 6-digit billing pincode"
-                        }
+                      <Field label="Recipient name" required>
+                        <input
+                          value={recipientName}
+                          onChange={(e) => setRecipientName(e.target.value)}
+                          placeholder="Who receives it"
+                          className={inputClass}
+                        />
+                      </Field>
+                      <Field label="Recipient phone" required>
+                        <input
+                          type="tel"
+                          value={deliveryPhone}
+                          onChange={(e) => setDeliveryPhone(e.target.value)}
+                          placeholder="9876543210"
+                          className={inputClass}
+                        />
+                      </Field>
+                      <CheckboxRow
+                        checked={isSurpriseGift}
+                        onChange={setIsSurpriseGift}
+                        title="Surprise gift"
+                        subtitle="Contact the buyer only, not the recipient"
                       />
                     </>
                   )}
@@ -1195,324 +1155,357 @@ export function OfflineOrderDirectFormPage() {
               )}
             </div>
           </Section>
-          )}
+        )}
 
-          {isLink && (
-          <Section title="Link" subtitle="How the customer pays and how long this stays open.">
+        {orderSteps.current === "address" && (
+          <Section>
             <div className="space-y-3">
-              <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-slate-200 p-3">
-                <input
-                  type="checkbox"
-                  checked={allowOnlinePayment}
-                  onChange={(e) => setAllowOnlinePayment(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500/20"
-                />
-                <span className="text-sm text-slate-700">
-                  <span className="font-medium text-slate-900">Collect payment online (Cashfree)</span>
-                  <span className="mt-0.5 block text-[11px] text-slate-500">
-                    {allowOnlinePayment
-                      ? "Customer can pay in full or an advance online, or choose pay on delivery."
-                      : "Off: customer pays on delivery or pickup — no gateway fee."}
-                  </span>
-                  {allowOnlinePayment && !onlinePaymentAvailable && (
-                    <span className="mt-1 block text-[11px] text-amber-700">
-                      Cashfree isn’t set up on the server yet, so the customer will only see pay on
-                      delivery until it is.
-                    </span>
-                  )}
-                </span>
-              </label>
-              <Field
-                label="Link expires after"
-                hint="Days. Blank = never."
-              >
-                <input
-                  type="number"
-                  min={1}
-                  max={365}
-                  value={expiresInDays}
-                  onChange={(e) => setExpiresInDays(e.target.value)}
-                  className={cn(inputClass, "w-24")}
-                />
-              </Field>
-            </div>
-          </Section>
-          )}
-
-          {!isLink && (
-          <Section title="Payment">
-            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-              <ToggleButton
-                active={paymentPlan === "FULL"}
-                onClick={() => setPaymentPlan("FULL")}
-                icon={<Wallet className="h-4 w-4" />}
-                title="Full payment"
-                shortTitle="Full"
-                subtitle="All collected now"
-              />
-              <ToggleButton
-                active={paymentPlan === "ADVANCE"}
-                onClick={() => setPaymentPlan("ADVANCE")}
-                icon={<Hourglass className="h-4 w-4" />}
-                title="Advance"
-                shortTitle="Advance"
-                subtitle="Rest stays pending"
-              />
-              <ToggleButton
-                active={paymentPlan === "ON_DELIVERY"}
-                onClick={() => setPaymentPlan("ON_DELIVERY")}
-                icon={<HandCoins className="h-4 w-4" />}
-                title="Pay on delivery"
-                shortTitle="On delivery"
-                subtitle="Collect later"
-              />
-            </div>
-
-            {paymentPlan === "ON_DELIVERY" ? (
-              <p className="mt-3 text-[11px] text-slate-500">
-                Record the payment from the order page when it comes in, even weeks later.
-              </p>
-            ) : (
-              <div className="mt-3">
-                <p className="mb-1.5 text-xs font-medium text-slate-700">
-                  {paymentPlan === "FULL" ? "Collected now" : "Advance collected"}
-                  <span className="ml-1 font-normal text-slate-400">
-                    · split across cash / UPI if needed
-                  </span>
-                </p>
-                <PaymentLinesEditor lines={paymentLines} onChange={setPaymentLines} />
-                {paymentPlan === "FULL" && paymentLines.length === 1 && !paymentLines[0]?.amount && (
-                  <p className="mt-1.5 text-[11px] text-slate-500">
-                    Leave the amount blank to record the full ₹
-                    {grandTotal.toFixed(gstOnTop > 0 ? 2 : 0)}.
-                  </p>
-                )}
-                {paymentPlan === "ADVANCE" && collectedNow > 0 && (
-                  <p className="mt-1.5 text-[11px] text-slate-500">
-                    ₹{collectedNow.toFixed(gstOnTop > 0 ? 2 : 0)} collected · ₹
-                    {pendingAmount.toFixed(gstOnTop > 0 ? 2 : 0)} pending
-                  </p>
-                )}
-              </div>
-            )}
-          </Section>
-          )}
-
-          <Section
-            title="Discount"
-            subtitle="Optional · taken off the items, before delivery and GST"
-            collapsible
-            summary={
-              discount > 0
-                ? `₹${discount.toFixed(0)} off${discountType === "PERCENT" ? ` (${discountValue}%)` : ""}`
-                : "No discount"
-            }
-          >
-            <ManualDiscountFields
-              type={discountType}
-              value={discountValue}
-              onType={setDiscountType}
-              onValue={setDiscountValue}
-            />
-          </Section>
-
-          <Section title="Notes">
-            <div
-              className={cn(
-                "grid grid-cols-1 gap-3 sm:gap-4",
-                !isLink && "sm:grid-cols-2",
+              {savedAddresses.length > 1 && (
+                <Field label="Use address">
+                  <select
+                    value={pickedAddressId}
+                    onChange={(e) => {
+                      const addr = savedAddresses.find((a) => a.id === e.target.value);
+                      if (addr) applyLookupAddress(addr);
+                    }}
+                    className={selectClass}
+                  >
+                    <option value="">Choose a saved address</option>
+                    {savedAddresses.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.label} · {a.line1}
+                        {a.pincode ? ` · ${a.pincode}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
               )}
-            >
-              {!isLink && (
-                <Field label="For kitchen / delivery">
+              <CompactAddressFields
+                searchValue={mapSearchQuery}
+                onSearchChange={setMapSearchQuery}
+                onPlaceSelect={(place) => {
+                  if (place.line1) setLine1(place.line1);
+                  if (place.pincode) {
+                    skipTableFeeRef.current = false;
+                    setLastChargedFee(null);
+                    setPincode(place.pincode);
+                  }
+                  setPickedPlace(place);
+                }}
+                line1={line1}
+                line2={line2}
+                landmark={landmark}
+                pincode={pincode}
+                onLine1={setLine1}
+                onLine2={setLine2}
+                onLandmark={setLandmark}
+                onPincode={(value) => {
+                  skipTableFeeRef.current = false;
+                  setLastChargedFee(null);
+                  setPincode(value);
+                }}
+                besidePincode={
+                  <label className="min-w-0">
+                    <span className="mb-0.5 block text-[11px] font-medium text-slate-500">
+                      Delivery ₹
+                    </span>
+                    <input
+                      inputMode="decimal"
+                      value={deliveryFeeInput}
+                      onChange={(e) => setDeliveryFeeInput(e.target.value.replace(/[^0-9.]/g, ""))}
+                      placeholder={unlistedPincode ? "Enter charge" : "From pincode"}
+                      className={compactAddressInputClass}
+                      disabled={!deliveryPriced}
+                    />
+                  </label>
+                }
+              />
+              {pincode.trim().length > 0 && (pincodeChecking || pincodeInfo || pincodeError) && (
+                <p
+                  className={cn(
+                    "text-xs",
+                    pincodeError
+                      ? "text-red-700"
+                      : unlistedPincode
+                        ? "text-amber-700"
+                        : "text-emerald-700",
+                    pincodeChecking && "text-slate-500",
+                  )}
+                >
+                  {pincodeChecking
+                    ? "Checking pincode…"
+                    : pincodeError
+                      ? pincodeError
+                      : unlistedPincode
+                        ? `${pincode} isn't in your delivery pincodes. You can still place the order — enter a charge if you're charging for delivery.`
+                        : lastChargedFee != null
+                          ? `${pincodeInfo?.city ?? ""}${pincodeInfo?.area ? ` · ${pincodeInfo.area}` : ""} · last charged ₹${lastChargedFee.toFixed(0)} — edit if charging differently`
+                          : `${pincodeInfo?.city ?? ""}${pincodeInfo?.area ? ` · ${pincodeInfo.area}` : ""} · table rate ₹${Number(pincodeInfo?.deliveryFee ?? 0).toFixed(0)} — edit if charging differently`}
+                </p>
+              )}
+              {unlistedPincode && canSavePincode && (
+                <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+                  <CheckboxRow
+                    checked={savePincode}
+                    onChange={setSavePincode}
+                    title={`Add ${pincode} to delivery pincodes`}
+                    subtitle={
+                      deliveryFeeInput.trim()
+                        ? `at ₹${deliveryFee.toFixed(0)}, so it fills in next time`
+                        : "at this charge, so it fills in next time"
+                    }
+                  />
+                  {savePincode && (
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-3 sm:gap-x-4">
+                      <Field label="City" required>
+                        <input
+                          value={zoneCity}
+                          onChange={(e) => setZoneCity(e.target.value)}
+                          placeholder="Kolkata"
+                          className={inputClass}
+                        />
+                      </Field>
+                      <Field label="Area">
+                        <input
+                          value={zoneArea}
+                          onChange={(e) => setZoneArea(e.target.value)}
+                          placeholder="New Town"
+                          className={inputClass}
+                        />
+                      </Field>
+                      <Field label="District" className="col-span-2 sm:col-span-1">
+                        <select
+                          value={zoneDistrict}
+                          onChange={(e) => setZoneDistrict(e.target.value as DeliveryDistrict)}
+                          className={selectClass}
+                        >
+                          {DISTRICTS.map((d) => (
+                            <option key={d.value} value={d.value}>
+                              {d.label}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    </div>
+                  )}
+                </div>
+              )}
+              {deliveryPriced && (
+                <DeliveryPaidToField
+                  paidToRider={deliveryPaidToRider}
+                  onChange={setDeliveryPaidToRider}
+                />
+              )}
+              <CheckboxRow
+                checked={billingSameAsDelivery}
+                onChange={setBillingSameAsDelivery}
+                title="Billing address same as delivery"
+              />
+              {!billingSameAsDelivery && (
+                <CompactAddressFields
+                  searchLabel="Billing address search"
+                  searchPlaceholder="Billing building or area"
+                  searchValue={billMapSearchQuery}
+                  onSearchChange={setBillMapSearchQuery}
+                  onPlaceSelect={(place) => {
+                    if (place.line1) setBillLine1(place.line1);
+                    if (place.pincode) setBillPincode(place.pincode);
+                  }}
+                  line1={billLine1}
+                  line2={billLine2}
+                  landmark={billLandmark}
+                  pincode={billPincode}
+                  onLine1={setBillLine1}
+                  onLine2={setBillLine2}
+                  onLandmark={setBillLandmark}
+                  onPincode={setBillPincode}
+                />
+              )}
+            </div>
+          </Section>
+        )}
+
+        {orderSteps.current === "pay" && (
+          <div className="space-y-4">
+            {isLink ? (
+              <>
+                <Section
+                  title="Customer (optional)"
+                  subtitle="Prefills the WhatsApp link. They can still edit."
+                >
+                  <div className={pairGrid}>
+                    <Field label="Name">
+                      <CustomerLookupField
+                        value={customerName}
+                        onChange={setCustomerName}
+                        onSelect={applyCustomerHit}
+                        placeholder="Aarav Kumar"
+                      />
+                    </Field>
+                    <Field label="Phone">
+                      <CustomerLookupField
+                        type="tel"
+                        value={customerPhone}
+                        onChange={setCustomerPhone}
+                        onSelect={applyCustomerHit}
+                        placeholder="9876543210"
+                      />
+                    </Field>
+                  </div>
+                </Section>
+                <Section
+                  title="Delivery (optional)"
+                  subtitle="Leave blank to use the customer’s pincode rate when they order."
+                >
+                  <div className="space-y-3">
+                    <Field
+                      label="Fix delivery charge as"
+                      hint="Rupees. Blank means we charge whatever the pincode table says."
+                    >
+                      <input
+                        inputMode="decimal"
+                        value={deliveryFeeInput}
+                        onChange={(e) =>
+                          setDeliveryFeeInput(e.target.value.replace(/[^0-9.]/g, ""))
+                        }
+                        placeholder="e.g. 80"
+                        className={inputClass}
+                      />
+                    </Field>
+                    <DeliveryPaidToField
+                      paidToRider={deliveryPaidToRider}
+                      onChange={setDeliveryPaidToRider}
+                    />
+                  </div>
+                </Section>
+                <Section
+                  title="Link"
+                  subtitle="How the customer pays and how long this stays open."
+                >
+                  <div className="space-y-3">
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-slate-200 p-3">
+                      <input
+                        type="checkbox"
+                        checked={allowOnlinePayment}
+                        onChange={(e) => setAllowOnlinePayment(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500/20"
+                      />
+                      <span className="text-sm text-slate-700">
+                        <span className="font-medium text-slate-900">
+                          Collect payment online (Cashfree)
+                        </span>
+                        <span className="mt-0.5 block text-[11px] text-slate-500">
+                          {allowOnlinePayment
+                            ? "Customer can pay in full or an advance online, or choose pay on delivery."
+                            : "Off: customer pays on delivery or pickup — no gateway fee."}
+                        </span>
+                        {allowOnlinePayment && !onlinePaymentAvailable && (
+                          <span className="mt-1 block text-[11px] text-amber-700">
+                            Cashfree isn’t set up on the server yet, so the customer will only see
+                            pay on delivery until it is.
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                    <Field label="Link expires after" hint="Days. Blank = never.">
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={expiresInDays}
+                        onChange={(e) => setExpiresInDays(e.target.value)}
+                        className={cn(inputClass, "w-24")}
+                      />
+                    </Field>
+                  </div>
+                </Section>
+              </>
+            ) : (
+              <Section title="Payment">
+                <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+                  <ToggleButton
+                    active={paymentPlan === "FULL"}
+                    onClick={() => setPaymentPlan("FULL")}
+                    icon={<Wallet className="h-4 w-4" />}
+                    title="Full payment"
+                    shortTitle="Full"
+                    subtitle="All collected now"
+                  />
+                  <ToggleButton
+                    active={paymentPlan === "ADVANCE"}
+                    onClick={() => setPaymentPlan("ADVANCE")}
+                    icon={<Hourglass className="h-4 w-4" />}
+                    title="Advance"
+                    shortTitle="Advance"
+                    subtitle="Rest stays pending"
+                  />
+                  <ToggleButton
+                    active={paymentPlan === "ON_DELIVERY"}
+                    onClick={() => setPaymentPlan("ON_DELIVERY")}
+                    icon={<HandCoins className="h-4 w-4" />}
+                    title="Pay on delivery"
+                    shortTitle="On delivery"
+                    subtitle="Collect later"
+                  />
+                </div>
+                {paymentPlan === "ON_DELIVERY" ? (
+                  <p className="mt-3 text-[11px] text-slate-500">
+                    Record the payment from the order page when it comes in, even weeks later.
+                  </p>
+                ) : (
+                  <div className="mt-3">
+                    <p className="mb-1.5 text-xs font-medium text-slate-700">
+                      {paymentPlan === "FULL" ? "Collected now" : "Advance collected"}
+                      <span className="ml-1 font-normal text-slate-400">
+                        · split across cash / UPI if needed
+                      </span>
+                    </p>
+                    <PaymentLinesEditor lines={paymentLines} onChange={setPaymentLines} />
+                    {paymentPlan === "FULL" &&
+                      paymentLines.length === 1 &&
+                      !paymentLines[0]?.amount && (
+                        <p className="mt-1.5 text-[11px] text-slate-500">
+                          Leave the amount blank to record the full ₹
+                          {grandTotal.toFixed(gstOnTop > 0 ? 2 : 0)}.
+                        </p>
+                      )}
+                    {paymentPlan === "ADVANCE" && collectedNow > 0 && (
+                      <p className="mt-1.5 text-[11px] text-slate-500">
+                        ₹{collectedNow.toFixed(gstOnTop > 0 ? 2 : 0)} collected · ₹
+                        {pendingAmount.toFixed(gstOnTop > 0 ? 2 : 0)} pending
+                      </p>
+                    )}
+                  </div>
+                )}
+              </Section>
+            )}
+            <Section title="Notes">
+              <div className={cn("grid grid-cols-1 gap-3 sm:gap-4", !isLink && "sm:grid-cols-2")}>
+                {!isLink && (
+                  <Field label="For kitchen / delivery">
+                    <textarea
+                      rows={2}
+                      value={customerNotes}
+                      onChange={(e) => setCustomerNotes(e.target.value)}
+                      placeholder="Handle gently, ring bell twice…"
+                      className={cn(textareaClass, "min-h-0")}
+                    />
+                  </Field>
+                )}
+                <Field label="Internal (admin only)">
                   <textarea
                     rows={2}
-                    value={customerNotes}
-                    onChange={(e) => setCustomerNotes(e.target.value)}
-                    placeholder="Handle gently, ring bell twice…"
+                    value={adminNotes}
+                    onChange={(e) => setAdminNotes(e.target.value)}
+                    placeholder="Called on WhatsApp, paid ₹500 advance…"
                     className={cn(textareaClass, "min-h-0")}
                   />
                 </Field>
-              )}
-              <Field label="Internal (admin only)">
-                <textarea
-                  rows={2}
-                  value={adminNotes}
-                  onChange={(e) => setAdminNotes(e.target.value)}
-                  placeholder="Called on WhatsApp, paid ₹500 advance…"
-                  className={cn(textareaClass, "min-h-0")}
-                />
-              </Field>
-            </div>
-          </Section>
-        </div>
-
-        <aside className="lg:sticky lg:top-24 lg:self-start">
-          <div className="rounded-card border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-            <h2 className="text-sm font-semibold text-slate-900">Summary</h2>
-            <div className="mt-3 space-y-1.5 text-sm">
-              {items.map((it, idx) => (
-                <div key={it.id} className="flex justify-between text-slate-700">
-                  <span className="truncate pr-2">
-                    {it.productName.trim() || `Item ${idx + 1}`}
-                    {Number(it.qty) > 1 ? ` × ${it.qty}` : ""}
-                  </span>
-                  <span className="tabular-nums">
-                    ₹{(Number(it.unitPrice || 0) * Number(it.qty || 0)).toFixed(0)}
-                  </span>
-                </div>
-              ))}
-              <div className="flex justify-between border-t border-slate-100 pt-2 text-slate-700">
-                <span>Subtotal</span>
-                <span className="tabular-nums">₹{subtotal.toFixed(0)}</span>
               </div>
-              {discount > 0 && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>
-                    Discount
-                    {discountType === "PERCENT" ? ` (${discountValue}%)` : ""}
-                  </span>
-                  <span className="tabular-nums">−₹{discount.toFixed(0)}</span>
-                </div>
-              )}
-              {isLink ? (
-                deliveryFeeInput.trim() !== "" && (
-                  <div
-                    className={cn(
-                      "flex justify-between",
-                      deliveryPaidToRider ? "text-slate-500" : "text-slate-700",
-                    )}
-                  >
-                    <span>
-                      {deliveryPaidToRider
-                        ? "Delivery (locked) · paid to rider, not in total"
-                        : "Delivery (locked)"}
-                    </span>
-                    <span className="tabular-nums">
-                      ₹{Math.max(0, Number(deliveryFeeInput) || 0).toFixed(0)}
-                    </span>
-                  </div>
-                )
-              ) : deliveryPriced && deliveryPaidToRider ? (
-                <div className="flex justify-between text-slate-500">
-                  <span>Delivery · paid to rider, not in total</span>
-                  <span className="tabular-nums">₹{deliveryFee.toFixed(0)}</span>
-                </div>
-              ) : (
-                <div className="flex justify-between text-slate-700">
-                  <span>Delivery</span>
-                  <span className="tabular-nums">
-                    {deliveryPriced ? `₹${deliveryFee.toFixed(0)}` : "—"}
-                  </span>
-                </div>
-              )}
-              {gstOnTop > 0 && (
-                <div className="flex justify-between text-slate-700">
-                  <span>GST (added)</span>
-                  <span className="tabular-nums">₹{gstOnTop.toFixed(2)}</span>
-                </div>
-              )}
-              <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-semibold text-slate-900">
-                <span>Total</span>
-                <span className="tabular-nums">₹{grandTotal.toFixed(gstOnTop > 0 ? 2 : 0)}</span>
-              </div>
-              {!isLink && paymentPlan === "ON_DELIVERY" && (
-                <div className="flex justify-between font-medium text-amber-700">
-                  <span>Due on delivery</span>
-                  <span className="tabular-nums">
-                    ₹{pendingAmount.toFixed(gstOnTop > 0 ? 2 : 0)}
-                  </span>
-                </div>
-              )}
-              {!isLink && paymentPlan === "ADVANCE" && collectedNow > 0 && (
-                <>
-                  <div className="flex justify-between text-emerald-700">
-                    <span>Advance</span>
-                    <span className="tabular-nums">₹{collectedNow.toFixed(0)}</span>
-                  </div>
-                  <div className="flex justify-between font-medium text-amber-700">
-                    <span>Pending</span>
-                    <span className="tabular-nums">₹{pendingAmount.toFixed(0)}</span>
-                  </div>
-                </>
-              )}
-            </div>
-
-            {error && (
-              <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>
-            )}
-
-            <div
-              className="group relative mt-4 hidden sm:mt-5 lg:block"
-              tabIndex={showBlocker ? 0 : undefined}
-              aria-describedby={showBlocker ? "submit-blocker" : undefined}
-            >
-              <button
-                type="button"
-                onClick={submit}
-                disabled={!canSubmit || pending}
-                className={cn(submitClass, "w-full", showBlocker && "pointer-events-none")}
-              >
-                {submitLabel}
-              </button>
-              {showBlocker && (
-                <span
-                  id="submit-blocker"
-                  role="tooltip"
-                  className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-lg transition group-focus-within:opacity-100 group-hover:opacity-100 group-focus:opacity-100 after:absolute after:top-full after:left-1/2 after:-translate-x-1/2 after:border-4 after:border-transparent after:border-t-slate-900"
-                >
-                  {submitBlocker}
-                </span>
-              )}
-            </div>
-            <Link
-              to="/offline-orders"
-              className="mt-2 hidden text-center text-xs text-slate-500 hover:text-brand-500 lg:block"
-            >
-              Cancel
-            </Link>
+            </Section>
           </div>
-        </aside>
-      </div>
-
-      <div className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden">
-        {error && (
-          <p className="mx-auto mb-2 max-w-lg rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">
-            {error}
-          </p>
         )}
-        <div className="mx-auto flex max-w-lg items-center gap-3">
-          <div className="min-w-0">
-            <p className="text-[11px] text-slate-500">Total</p>
-            <p className="text-base font-semibold text-slate-900 tabular-nums">
-              ₹{grandTotal.toFixed(gstOnTop > 0 ? 2 : 0)}
-            </p>
-          </div>
-          <div
-            className="group relative min-w-0 flex-1"
-            tabIndex={showBlocker ? 0 : undefined}
-            aria-describedby={showBlocker ? "sticky-submit-blocker" : undefined}
-          >
-            <button
-              type="button"
-              onClick={submit}
-              disabled={!canSubmit || pending}
-              className={cn(submitClass, "w-full", showBlocker && "pointer-events-none")}
-            >
-              {submitLabel}
-            </button>
-            {showBlocker && (
-              <span
-                id="sticky-submit-blocker"
-                role="tooltip"
-                className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-lg transition group-focus-within:opacity-100 group-hover:opacity-100 group-focus:opacity-100 after:absolute after:top-full after:left-1/2 after:-translate-x-1/2 after:border-4 after:border-transparent after:border-t-slate-900"
-              >
-                {submitBlocker}
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
+      </OrderStepper>
     </div>
   );
 }
@@ -1531,7 +1524,7 @@ function Section({
   collapsible = false,
   children,
 }: {
-  title: string;
+  title?: string;
   subtitle?: string;
   summary?: React.ReactNode;
   collapsible?: boolean;
@@ -1543,7 +1536,7 @@ function Section({
   if (!collapsible) {
     return (
       <section className="rounded-card border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <h2 className="mb-3 text-sm font-semibold text-slate-900">{title}</h2>
+        {title && <h2 className="mb-3 text-sm font-semibold text-slate-900">{title}</h2>}
         {children}
       </section>
     );
@@ -1666,5 +1659,186 @@ function ToggleButton({
         <span className="hidden truncate text-xs text-slate-500 sm:block">{subtitle}</span>
       </span>
     </button>
+  );
+}
+
+function StepPrimaryButton({
+  id,
+  label,
+  icon,
+  issue,
+  disabled,
+  onClick,
+}: {
+  id: string;
+  label: string;
+  icon?: boolean;
+  issue: string | null;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  const show = issue !== null;
+  return (
+    <div
+      className={cn("group relative", icon ? "shrink-0" : "min-w-0 flex-1")}
+      tabIndex={show ? 0 : undefined}
+      aria-describedby={show ? id : undefined}
+    >
+      {icon ? (
+        <OrderStepIconButton
+          direction="next"
+          label="Next"
+          onClick={onClick}
+          disabled={disabled}
+          className={show ? "pointer-events-none" : undefined}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={onClick}
+          disabled={disabled}
+          className={cn(submitClass, "w-full", show && "pointer-events-none")}
+        >
+          {label}
+        </button>
+      )}
+      {show && (
+        <span
+          id={id}
+          role="tooltip"
+          className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white opacity-0 shadow-lg transition group-focus-within:opacity-100 group-hover:opacity-100 group-focus:opacity-100 after:absolute after:top-full after:left-1/2 after:-translate-x-1/2 after:border-4 after:border-transparent after:border-t-slate-900"
+        >
+          {issue}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function OfflineOrderSummary({
+  items,
+  subtotal,
+  discount,
+  discountType,
+  discountValue,
+  isLink,
+  deliveryFeeInput,
+  deliveryPaidToRider,
+  deliveryPriced,
+  deliveryFee,
+  gstOnTop,
+  grandTotal,
+  paymentPlan,
+  pendingAmount,
+  collectedNow,
+  error,
+}: {
+  items: { id: string; productName: string; qty: string | number; unitPrice: string | number }[];
+  subtotal: number;
+  discount: number;
+  discountType: ManualDiscountType;
+  discountValue: string;
+  isLink: boolean;
+  deliveryFeeInput: string;
+  deliveryPaidToRider: boolean;
+  deliveryPriced: boolean;
+  deliveryFee: number;
+  gstOnTop: number;
+  grandTotal: number;
+  paymentPlan: "FULL" | "ADVANCE" | "ON_DELIVERY";
+  pendingAmount: number;
+  collectedNow: number;
+  error: string | null;
+}) {
+  return (
+    <div className="rounded-card border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+      <h2 className="text-sm font-semibold text-slate-900">Summary</h2>
+      <div className="mt-3 space-y-1.5 text-sm">
+        {items.map((it, idx) => (
+          <div key={it.id} className="flex justify-between text-slate-700">
+            <span className="truncate pr-2">
+              {it.productName.trim() || `Item ${idx + 1}`}
+              {Number(it.qty) > 1 ? ` × ${it.qty}` : ""}
+            </span>
+            <span className="tabular-nums">
+              ₹{(Number(it.unitPrice || 0) * Number(it.qty || 0)).toFixed(0)}
+            </span>
+          </div>
+        ))}
+        <div className="flex justify-between border-t border-slate-100 pt-2 text-slate-700">
+          <span>Subtotal</span>
+          <span className="tabular-nums">₹{subtotal.toFixed(0)}</span>
+        </div>
+        {discount > 0 && (
+          <div className="flex justify-between text-emerald-700">
+            <span>
+              Discount
+              {discountType === "PERCENT" ? ` (${discountValue}%)` : ""}
+            </span>
+            <span className="tabular-nums">−₹{discount.toFixed(0)}</span>
+          </div>
+        )}
+        {isLink ? (
+          deliveryFeeInput.trim() !== "" && (
+            <div
+              className={cn(
+                "flex justify-between",
+                deliveryPaidToRider ? "text-slate-500" : "text-slate-700",
+              )}
+            >
+              <span>
+                {deliveryPaidToRider
+                  ? "Delivery (locked) · paid to rider, not in total"
+                  : "Delivery (locked)"}
+              </span>
+              <span className="tabular-nums">
+                ₹{Math.max(0, Number(deliveryFeeInput) || 0).toFixed(0)}
+              </span>
+            </div>
+          )
+        ) : deliveryPriced && deliveryPaidToRider ? (
+          <div className="flex justify-between text-slate-500">
+            <span>Delivery · paid to rider, not in total</span>
+            <span className="tabular-nums">₹{deliveryFee.toFixed(0)}</span>
+          </div>
+        ) : (
+          <div className="flex justify-between text-slate-700">
+            <span>Delivery</span>
+            <span className="tabular-nums">
+              {deliveryPriced ? `₹${deliveryFee.toFixed(0)}` : "—"}
+            </span>
+          </div>
+        )}
+        {gstOnTop > 0 && (
+          <div className="flex justify-between text-slate-700">
+            <span>GST (added)</span>
+            <span className="tabular-nums">₹{gstOnTop.toFixed(2)}</span>
+          </div>
+        )}
+        <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-semibold text-slate-900">
+          <span>Total</span>
+          <span className="tabular-nums">₹{grandTotal.toFixed(gstOnTop > 0 ? 2 : 0)}</span>
+        </div>
+        {!isLink && paymentPlan === "ON_DELIVERY" && (
+          <div className="flex justify-between font-medium text-amber-700">
+            <span>Due on delivery</span>
+            <span className="tabular-nums">₹{pendingAmount.toFixed(gstOnTop > 0 ? 2 : 0)}</span>
+          </div>
+        )}
+        {!isLink && paymentPlan === "ADVANCE" && collectedNow > 0 && (
+          <>
+            <div className="flex justify-between text-emerald-700">
+              <span>Advance</span>
+              <span className="tabular-nums">₹{collectedNow.toFixed(0)}</span>
+            </div>
+            <div className="flex justify-between font-medium text-amber-700">
+              <span>Pending</span>
+              <span className="tabular-nums">₹{pendingAmount.toFixed(0)}</span>
+            </div>
+          </>
+        )}
+      </div>
+      {error && <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
+    </div>
   );
 }

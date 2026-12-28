@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useOrderLink, usePlaceOrderLink } from "@/hooks/useOrderLink";
 import { usePincodeCheck, type PincodeCheckResult } from "@/hooks/usePincodeCheck";
 import { PRODUCT_COPY } from "@/content/product";
 import { usePaymentConfig } from "@/hooks/usePayments";
 import { payWithCashfree } from "@/lib/cashfree";
-import { AddressPlacesSearch } from "@/components/address/AddressPlacesSearch";
-import { useAddressSearchFlow } from "@/components/address/useAddressSearchFlow";
+import { CompactAddressFields } from "@/components/address/CompactAddressFields";
+import { OrderStepIconButton, OrderStepper } from "@/components/order/OrderStepper";
+import { OrderStepRecap } from "@/components/order/OrderStepRecap";
 import { BusinessGstFields } from "@/components/checkout/BusinessGstFields";
 import { gstinIssue } from "@/lib/gstin";
 import { cn } from "@/lib/cn";
@@ -14,7 +15,16 @@ import { missingDetailsHint, scrollToFirstFieldError } from "@/lib/missingDetail
 import { BlockedTooltip } from "@/components/ui/BlockedTooltip";
 import { manualDiscountRupees } from "@/lib/manualDiscount";
 import { stateNameFromCode, WEST_BENGAL_CODE } from "@/lib/indiaStates";
-import { gstAddedOnTop, riderSearchQuery } from "@keyafe/shared";
+import {
+  addressSummary,
+  completedOrderSteps,
+  gstAddedOnTop,
+  riderSearchQuery,
+  summarizeNamedQty,
+  useOrderSteps,
+  type OrderStepId,
+  type OrderStepRecapLine,
+} from "@keyafe/shared";
 import { usePublicAddons } from "@/hooks/useAddons";
 import { LinkAddonsPicker } from "@/components/order/LinkAddonsPicker";
 import { ItemQty } from "@/components/order/ItemQty";
@@ -27,7 +37,12 @@ type PayChoice = "FULL" | "ADVANCE" | "COD";
 const PHONE_RE = /^[0-9+\-\s]{7,15}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PINCODE_RE = /^\d{6}$/;
-const RIDER_SEARCH_ERROR = "Type a place the rider can search (at least 3 characters)";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatLinkDay(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return `${d} ${MONTHS[(m ?? 1) - 1]} ${y}`;
+}
 
 function isCakeLinkItem(item: { template?: string | null }) {
   return (item.template ?? "CAKE") === "CAKE";
@@ -94,6 +109,7 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
   const [name, setName] = useState(link.customerName ?? "");
   const [phone, setPhone] = useState(link.customerPhone ?? "");
   const [email, setEmail] = useState("");
+  const [showEmail, setShowEmail] = useState(false);
   const [recipientIsMe, setRecipientIsMe] = useState(true);
   const [recipientName, setRecipientName] = useState("");
   const [deliveryPhone, setDeliveryPhone] = useState("");
@@ -112,8 +128,6 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
   const [line2, setLine2] = useState("");
   const [landmark, setLandmark] = useState("");
   const [mapSearchQuery, setMapSearchQuery] = useState("");
-  const deliverySearch = useAddressSearchFlow();
-  const billingSearch = useAddressSearchFlow();
   const [pincode, setPincode] = useState("");
   const [pincodeResult, setPincodeResult] = useState<PincodeCheckResult | null>(null);
   const [date, setDate] = useState<string>(
@@ -228,9 +242,6 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
     }
     if (!date) e.date = "Pick a delivery date";
     if (fulfillment === "DELIVERY") {
-      if (deliverySearch.searchRequired && mapSearchQuery.trim().length < 3) {
-        e.mapSearchQuery = RIDER_SEARCH_ERROR;
-      }
       if (line1.trim().length < 3) e.line1 = "Street address is required";
       if (!PINCODE_RE.test(pincode)) e.pincode = "6-digit pincode";
       else if (pincodeResult && !pincodeResult.serviceable)
@@ -240,9 +251,6 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
         if (!PHONE_RE.test(deliveryPhone.trim())) e.deliveryPhone = "Enter a valid phone";
       }
       if (!billingSameAsDelivery) {
-        if (billingSearch.searchRequired && billMapSearchQuery.trim().length < 3) {
-          e.billMapSearchQuery = RIDER_SEARCH_ERROR;
-        }
         if (billLine1.trim().length < 3) e.billLine1 = "Billing street address is required";
         if (!PINCODE_RE.test(billPincode)) e.billPincode = "6-digit pincode";
       }
@@ -262,7 +270,6 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
     gstin,
     date,
     fulfillment,
-    mapSearchQuery,
     line1,
     pincode,
     pincodeResult,
@@ -270,11 +277,8 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
     recipientName,
     deliveryPhone,
     billingSameAsDelivery,
-    billMapSearchQuery,
     billLine1,
     billPincode,
-    deliverySearch.searchRequired,
-    billingSearch.searchRequired,
     payChoice,
     advanceAmount,
     total,
@@ -283,9 +287,93 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
   // Errors stay hidden until the first submit attempt so a fresh form isn't all red.
   const errors: Record<string, string> = showErrors ? allErrors : {};
   const missingHint = missingDetailsHint(allErrors, pincodeResult);
-  const showDeliveryManual = deliverySearch.showManual || Boolean(errors.line1 || errors.pincode);
-  const showBillingManual =
-    billingSearch.showManual || Boolean(errors.billLine1 || errors.billPincode);
+
+  const stepIssue = (id: OrderStepId): string | null => {
+    const e = allErrors;
+    switch (id) {
+      case "order":
+        return null;
+      case "when":
+        return e.date ?? null;
+      case "you":
+        return (
+          e.name ??
+          e.phone ??
+          e.email ??
+          e.companyName ??
+          e.gstin ??
+          e.recipientName ??
+          e.deliveryPhone ??
+          null
+        );
+      case "address":
+        return e.line1 ?? e.pincode ?? e.billLine1 ?? e.billPincode ?? null;
+      case "pay":
+        return e.advanceAmount ?? null;
+    }
+  };
+
+  const orderSteps = useOrderSteps({
+    mode: "place",
+    fulfillment,
+    isStepValid: (id) => stepIssue(id) === null,
+    labels: { order: "Review your order" },
+  });
+
+  const recapLines = useMemo<OrderStepRecapLine[]>(() => {
+    return completedOrderSteps(orderSteps.steps, orderSteps.current).map((id) => {
+      switch (id) {
+        case "order":
+          return {
+            id,
+            label: orderSteps.labels.order,
+            value: summarizeNamedQty(
+              link.items.map((it) => ({ name: it.productName, qty: it.qty })),
+            ),
+          };
+        case "when":
+          return {
+            id,
+            label: orderSteps.labels.when,
+            value: [
+              fulfillment === "PICKUP" ? "Store pickup" : "Home delivery",
+              date ? formatLinkDay(date) : null,
+              slot.label,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          };
+        case "you":
+          return {
+            id,
+            label: orderSteps.labels.you,
+            value: [name.trim(), phone.trim()].filter(Boolean).join(" · ") || "—",
+          };
+        case "address":
+          return {
+            id,
+            label: orderSteps.labels.address,
+            value: addressSummary(line1, line2, landmark, pincode),
+          };
+        case "pay":
+          return { id, label: orderSteps.labels.pay, value: "—" };
+      }
+    });
+  }, [
+    orderSteps.steps,
+    orderSteps.current,
+    orderSteps.labels,
+    link.items,
+    fulfillment,
+    date,
+    slot.label,
+    name,
+    phone,
+    line1,
+    line2,
+    landmark,
+    pincode,
+  ]);
 
   const submit = async () => {
     if (!isValid) {
@@ -393,21 +481,23 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
       : "Confirm order";
   const deliveryFeePending = fulfillment === "DELIVERY" && !pincodeResult?.serviceable;
   const payingAdvance = payChoice === "ADVANCE" && Number(advanceAmount) > 0;
-
-  // The sticky bar duplicates the summary button, so it steps aside whenever
-  // that button is on screen.
-  const summaryButtonRef = useRef<HTMLButtonElement>(null);
-  const [summaryButtonVisible, setSummaryButtonVisible] = useState(false);
-  useEffect(() => {
-    const el = summaryButtonRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      ([entry]) => setSummaryButtonVisible(Boolean(entry?.isIntersecting)),
-      { threshold: 0.5 },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [redirectingToPayment]);
+  const primaryIssue = orderSteps.isLast
+    ? missingHint
+    : orderSteps.canAdvance
+      ? null
+      : stepIssue(orderSteps.current);
+  const primaryLabel = orderSteps.isLast ? submitLabel : "Next";
+  const onPrimary = () => {
+    if (orderSteps.isLast) {
+      void submit();
+      return;
+    }
+    if (!orderSteps.canAdvance) {
+      setShowErrors(true);
+      return;
+    }
+    orderSteps.goNext();
+  };
 
   if (redirectingToPayment) {
     return (
@@ -422,7 +512,7 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
   }
 
   return (
-    <section className="mx-auto max-w-3xl min-w-0 overflow-x-hidden px-3 pt-6 pb-28 sm:px-4 sm:pt-8">
+    <section className="mx-auto max-w-3xl min-w-0 overflow-x-hidden px-3 pt-6 sm:px-4 sm:pt-8">
       <div className="mb-6 text-center">
         <p className="text-xs font-semibold tracking-wider text-brand-700 uppercase">
           Keyafe Foods
@@ -436,116 +526,175 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
         </p>
       </div>
 
-      {/* Locked items */}
-      <div className="mb-6">
-        <p className="mb-2 text-[11px] font-semibold tracking-wider text-brand-700 uppercase">
-          {link.items.length > 1 ? `Your order · ${link.items.length} items` : "Your order"}
-        </p>
-        <div className="grid gap-3">
-          {link.items.map((item) => (
-            <LockedItemCard
-              key={item.id}
-              item={item}
-              message={choices[item.id]?.message ?? ""}
-              addonIds={choices[item.id]?.addonIds ?? []}
-              shopAddons={shopAddons}
-              onMessage={(message) =>
-                setChoices((cur) => ({
-                  ...cur,
-                  [item.id]: { message, addonIds: cur[item.id]?.addonIds ?? [] },
-                }))
-              }
-              onToggleAddon={(id) =>
-                setChoices((cur) => {
-                  const prev = cur[item.id] ?? { message: "", addonIds: [] };
-                  const on = prev.addonIds.includes(id);
-                  return {
-                    ...cur,
-                    [item.id]: {
-                      ...prev,
-                      addonIds: on ? prev.addonIds.filter((x) => x !== id) : [...prev.addonIds, id],
-                    },
-                  };
-                })
-              }
-            />
-          ))}
-        </div>
-        <p className="mt-2 text-[11px] text-ink-500">Includes GST. Delivery fee added below.</p>
-      </div>
-
-      <div className="space-y-5">
-        <Section title="How and when?">
-          <div className="grid grid-cols-2 gap-x-2 gap-y-3 sm:gap-x-4">
-            <FulfillmentButton
-              active={fulfillment === "DELIVERY"}
-              onClick={() => setFulfillment("DELIVERY")}
-              title="Home delivery"
-            />
-            <FulfillmentButton
-              active={fulfillment === "PICKUP"}
-              onClick={() => setFulfillment("PICKUP")}
-              title="Store pickup"
-            />
-            <Field
-              label={fulfillment === "DELIVERY" ? "Delivery date" : "Pickup date"}
-              required
-              error={errors.date}
-              className="col-span-2 min-w-0 sm:col-span-1"
-            >
-              <input
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full max-w-full min-w-0 rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
-              />
-            </Field>
-            <Field label="Time slot" required className="col-span-2 min-w-0 sm:col-span-1">
-              <select
-                value={slotKey}
-                onChange={(e) => setSlotKey(e.target.value)}
-                className="w-full max-w-full min-w-0 rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
-              >
-                {PRODUCT_COPY.timeSlots.map((s) => (
-                  <option key={s.key} value={s.key}>
-                    {s.label}
-                    {s.surcharge > 0 && ` (+₹${s.surcharge})`}
-                  </option>
-                ))}
-              </select>
-            </Field>
+      <OrderStepper
+        steps={orderSteps.steps.map((id) => ({ id, label: orderSteps.labels[id] }))}
+        currentId={orderSteps.current}
+        onJump={orderSteps.jumpTo}
+        onBack={orderSteps.goBack}
+        isFirst={orderSteps.isFirst}
+        title={orderSteps.title}
+        recap={<OrderStepRecap lines={recapLines} onEdit={orderSteps.jumpTo} />}
+        total={
+          <div className="min-w-0">
+            <p className="text-[11px] text-ink-500">
+              {payingAdvance || (payChoice !== "COD" && payNowAmount > 0) ? "Paying now" : "Total"}
+            </p>
+            <p className="text-lg leading-tight font-semibold text-ink-900 tabular-nums">
+              ₹
+              {(payingAdvance
+                ? Number(advanceAmount)
+                : payChoice !== "COD"
+                  ? bakeryTotal
+                  : total
+              ).toFixed(2)}
+            </p>
+            {payingAdvance ? (
+              <p className="truncate text-[11px] text-ink-500">
+                ₹{Math.max(total - Number(advanceAmount), 0).toFixed(0)} on delivery
+              </p>
+            ) : deliveryFeePending && !link.deliveryPaidToRider ? (
+              <p className="truncate text-[11px] text-ink-500">+ delivery</p>
+            ) : payChoice === "COD" ? (
+              <p className="truncate text-[11px] text-ink-500">Pay on delivery</p>
+            ) : link.deliveryPaidToRider && fulfillment === "DELIVERY" && deliveryFee > 0 ? (
+              <p className="truncate text-[11px] text-ink-500">
+                + ₹{deliveryFee.toFixed(0)} to the rider
+              </p>
+            ) : null}
           </div>
-        </Section>
-
-        <Section title="Your details">
-          <div
-            className={cn(
-              "grid gap-5",
-              fulfillment === "DELIVERY" &&
-                "sm:grid-cols-2 sm:gap-0 sm:divide-x sm:divide-cream-200",
+        }
+        primary={() => (
+          <BlockedTooltip message={primaryIssue} align="end" className="shrink-0">
+            {orderSteps.isLast ? (
+              <button
+                type="button"
+                onClick={onPrimary}
+                disabled={place.isPending}
+                aria-disabled={Boolean(primaryIssue)}
+                className="rounded-full bg-brand-500 px-5 py-2.5 text-center text-sm font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:opacity-50 aria-disabled:hover:bg-brand-500"
+              >
+                {primaryLabel}
+              </button>
+            ) : (
+              <OrderStepIconButton
+                direction="next"
+                label="Next"
+                onClick={onPrimary}
+                disabled={place.isPending}
+              />
             )}
-          >
-            <div
-              className={cn(
-                "grid grid-cols-1 content-start gap-x-3 gap-y-3 min-[400px]:grid-cols-2",
-                fulfillment === "DELIVERY" && "sm:pr-5",
-              )}
-            >
-              {fulfillment === "DELIVERY" && <ColumnLabel className="col-span-2">You</ColumnLabel>}
+          </BlockedTooltip>
+        )}
+      >
+        {orderSteps.current === "order" && (
+          <div>
+            <div className="grid gap-3">
+              {link.items.map((item) => (
+                <LockedItemCard
+                  key={item.id}
+                  item={item}
+                  message={choices[item.id]?.message ?? ""}
+                  addonIds={choices[item.id]?.addonIds ?? []}
+                  shopAddons={shopAddons}
+                  onMessage={(message) =>
+                    setChoices((cur) => ({
+                      ...cur,
+                      [item.id]: { message, addonIds: cur[item.id]?.addonIds ?? [] },
+                    }))
+                  }
+                  onToggleAddon={(id) =>
+                    setChoices((cur) => {
+                      const prev = cur[item.id] ?? { message: "", addonIds: [] };
+                      const on = prev.addonIds.includes(id);
+                      return {
+                        ...cur,
+                        [item.id]: {
+                          ...prev,
+                          addonIds: on
+                            ? prev.addonIds.filter((x) => x !== id)
+                            : [...prev.addonIds, id],
+                        },
+                      };
+                    })
+                  }
+                />
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] text-ink-500">Includes GST. Delivery fee added below.</p>
+          </div>
+        )}
+
+        {orderSteps.current === "when" && (
+          <Section>
+            <div className="grid grid-cols-2 gap-x-2 gap-y-3 sm:gap-x-4">
+              <FulfillmentButton
+                active={fulfillment === "DELIVERY"}
+                onClick={() => setFulfillment("DELIVERY")}
+                title="Home delivery"
+              />
+              <FulfillmentButton
+                active={fulfillment === "PICKUP"}
+                onClick={() => setFulfillment("PICKUP")}
+                title="Store pickup"
+              />
+              <Field
+                label={fulfillment === "DELIVERY" ? "Delivery date" : "Pickup date"}
+                required
+                error={errors.date}
+                className="col-span-2 min-w-0 sm:col-span-1"
+              >
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="w-full max-w-full min-w-0 rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
+                />
+              </Field>
+              <Field label="Time slot" required className="col-span-2 min-w-0 sm:col-span-1">
+                <select
+                  value={slotKey}
+                  onChange={(e) => setSlotKey(e.target.value)}
+                  className="w-full max-w-full min-w-0 rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
+                >
+                  {PRODUCT_COPY.timeSlots.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.label}
+                      {s.surcharge > 0 && ` (+₹${s.surcharge})`}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </Section>
+        )}
+
+        {orderSteps.current === "you" && (
+          <Section>
+            <div className="grid grid-cols-1 gap-x-3 gap-y-3 min-[400px]:grid-cols-2">
               <Field label="Name" required error={errors.name}>
                 <Input value={name} onChange={setName} placeholder="Aarav Sharma" />
               </Field>
               <Field label="Phone" required error={errors.phone}>
                 <Input value={phone} onChange={setPhone} placeholder="9876543210" inputMode="tel" />
               </Field>
-              <Field label="Email (optional)" error={errors.email} className="col-span-2">
-                <Input
-                  value={email}
-                  onChange={setEmail}
-                  placeholder="For the receipt"
-                  inputMode="email"
+              <div className="col-span-2">
+                <CheckRow
+                  checked={showEmail}
+                  onChange={setShowEmail}
+                  title="Add email"
+                  subtitle="For the receipt"
                 />
-              </Field>
+              </div>
+              {showEmail && (
+                <Field label="Email" error={errors.email} className="col-span-2">
+                  <Input
+                    value={email}
+                    onChange={setEmail}
+                    placeholder="For the receipt"
+                    inputMode="email"
+                  />
+                </Field>
+              )}
               <div className="col-span-2">
                 <BusinessGstFields
                   enabled={isBusinessOrder}
@@ -558,371 +707,271 @@ function LinkForm({ link }: { link: NonNullable<ReturnType<typeof useOrderLink>[
                   gstinError={errors.gstin}
                 />
               </div>
-            </div>
-
-            {fulfillment === "DELIVERY" && (
-              <div className="grid grid-cols-1 content-start gap-x-3 gap-y-3 border-t border-cream-200 pt-4 min-[400px]:grid-cols-2 sm:border-t-0 sm:pt-0 sm:pl-5">
-                <ColumnLabel className="col-span-2">Recipient</ColumnLabel>
-                <div className="col-span-2">
-                  <CheckRow
-                    checked={recipientIsMe}
-                    onChange={setRecipientIsMe}
-                    title="Same as me"
-                    subtitle="Uncheck if it's for someone else"
-                  />
-                </div>
-                {!recipientIsMe && (
-                  <>
-                    <Field label="Name" required error={errors.recipientName}>
-                      <Input
-                        value={recipientName}
-                        onChange={setRecipientName}
-                        placeholder="Who receives it"
-                      />
-                    </Field>
-                    <Field label="Phone" required error={errors.deliveryPhone}>
-                      <Input
-                        value={deliveryPhone}
-                        onChange={setDeliveryPhone}
-                        placeholder="9876543210"
-                        inputMode="tel"
-                      />
-                    </Field>
-                    <div className="col-span-2">
-                      <CheckRow
-                        checked={isSurpriseGift}
-                        onChange={setIsSurpriseGift}
-                        title="Surprise gift"
-                        subtitle="We'll confirm with you only, not the recipient"
-                      />
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </Section>
-
-        {fulfillment === "DELIVERY" && (
-          <Section title="Delivery address">
-            <div className="grid grid-cols-1 gap-x-3 gap-y-4 min-[400px]:grid-cols-2 sm:gap-x-4">
-              <Field
-                label="Find your address"
-                required={deliverySearch.searchRequired}
-                error={errors.mapSearchQuery}
-                className="col-span-2"
-              >
-                <AddressPlacesSearch
-                  value={mapSearchQuery}
-                  onChange={setMapSearchQuery}
-                  onStatusChange={deliverySearch.onStatusChange}
-                  onNeedManual={deliverySearch.onNeedManual}
-                  onPlaceSelect={(place) => {
-                    deliverySearch.onPlacePicked();
-                    if (place.line1) setLine1(place.line1);
-                    if (place.city) setLine2(place.city);
-                    if (place.pincode) setPincode(place.pincode);
-                  }}
-                />
-              </Field>
-              {showDeliveryManual && (
+              {fulfillment === "DELIVERY" && (
                 <>
-                  <Field
-                    label="Address line 1"
-                    required
-                    error={errors.line1}
-                    className="col-span-2"
-                  >
-                    <Input
-                      value={line1}
-                      onChange={setLine1}
-                      placeholder="Flat / building / street"
+                  <div className="col-span-2">
+                    <CheckRow
+                      checked={recipientIsMe}
+                      onChange={setRecipientIsMe}
+                      title="Same as me"
+                      subtitle="Uncheck if it's for someone else"
                     />
-                  </Field>
-                  <Field label="Area (optional)">
-                    <Input value={line2} onChange={setLine2} placeholder="Area / locality" />
-                  </Field>
-                  <Field label="Landmark (optional)">
-                    <Input
-                      value={landmark}
-                      onChange={setLandmark}
-                      placeholder="Near the metro station"
-                    />
-                  </Field>
-                  <Field label="Pincode" required error={errors.pincode} className="col-span-2">
-                    <div className="flex items-center gap-3">
-                      <Input
-                        value={pincode}
-                        onChange={(v) => setPincode(v.replace(/\D/g, "").slice(0, 6))}
-                        placeholder="711202"
-                        className="w-32"
-                        inputMode="numeric"
-                      />
-                      {PINCODE_RE.test(pincode) &&
-                        (pincodeCheck.isPending ? (
-                          <span className="text-xs text-ink-500">Checking…</span>
-                        ) : pincodeResult ? (
-                          pincodeResult.serviceable ? (
-                            <span className="text-xs text-emerald-700">
-                              {[pincodeResult.city, pincodeResult.area].filter(Boolean).join(" · ")}
-                              {lockedDeliveryFee == null
-                                ? ` · ₹${pincodeResult.deliveryFee} delivery`
-                                : ""}
-                            </span>
-                          ) : (
-                            <span className="text-xs text-brand-700">
-                              We may deliver here. Please call or whatsapp us to confirm
-                            </span>
-                          )
-                        ) : null)}
-                    </div>
-                  </Field>
+                  </div>
+                  {!recipientIsMe && (
+                    <>
+                      <Field label="Recipient name" required error={errors.recipientName}>
+                        <Input
+                          value={recipientName}
+                          onChange={setRecipientName}
+                          placeholder="Who receives it"
+                        />
+                      </Field>
+                      <Field label="Recipient phone" required error={errors.deliveryPhone}>
+                        <Input
+                          value={deliveryPhone}
+                          onChange={setDeliveryPhone}
+                          placeholder="9876543210"
+                          inputMode="tel"
+                        />
+                      </Field>
+                      <div className="col-span-2">
+                        <CheckRow
+                          checked={isSurpriseGift}
+                          onChange={setIsSurpriseGift}
+                          title="Surprise gift"
+                          subtitle="We'll confirm with you only, not the recipient"
+                        />
+                      </div>
+                    </>
+                  )}
                 </>
               )}
-              <div className="col-span-2">
-                <CheckRow
-                  checked={billingSameAsDelivery}
-                  onChange={setBillingSameAsDelivery}
-                  title="Billing address is the same"
-                  subtitle="Uncheck if the invoice should go elsewhere"
-                />
-              </div>
             </div>
-            {!billingSameAsDelivery && (
-              <div className="mt-4 grid grid-cols-1 gap-x-3 gap-y-4 border-t border-cream-200 pt-4 min-[400px]:grid-cols-2 sm:gap-x-4">
-                <ColumnLabel className="col-span-2">Billing address</ColumnLabel>
-                <Field
-                  label="Find billing address"
-                  required={billingSearch.searchRequired}
-                  error={errors.billMapSearchQuery}
-                  className="col-span-2"
-                >
-                  <AddressPlacesSearch
-                    value={billMapSearchQuery}
-                    onChange={setBillMapSearchQuery}
-                    onStatusChange={billingSearch.onStatusChange}
-                    onNeedManual={billingSearch.onNeedManual}
-                    onPlaceSelect={(place) => {
-                      billingSearch.onPlacePicked();
-                      if (place.line1) setBillLine1(place.line1);
-                      if (place.city) setBillLine2(place.city);
-                      if (place.pincode) setBillPincode(place.pincode);
-                    }}
-                  />
-                </Field>
-                {showBillingManual && (
-                  <>
-                    <Field
-                      label="Address line 1"
-                      required
-                      error={errors.billLine1}
-                      className="col-span-2"
-                    >
-                      <Input
-                        value={billLine1}
-                        onChange={setBillLine1}
-                        placeholder="Flat / building / street"
-                      />
-                    </Field>
-                    <Field label="Area (optional)">
-                      <Input
-                        value={billLine2}
-                        onChange={setBillLine2}
-                        placeholder="Area / locality"
-                      />
-                    </Field>
-                    <Field label="Landmark (optional)">
-                      <Input
-                        value={billLandmark}
-                        onChange={setBillLandmark}
-                        placeholder="Near the metro station"
-                      />
-                    </Field>
-                    <Field label="Pincode" required error={errors.billPincode}>
-                      <Input
-                        value={billPincode}
-                        onChange={(v) => setBillPincode(v.replace(/\D/g, "").slice(0, 6))}
-                        placeholder="711202"
-                        className="w-32"
-                        inputMode="numeric"
-                      />
-                    </Field>
-                  </>
-                )}
-              </div>
-            )}
           </Section>
         )}
 
-        <Section title="Anything else?" subtitle="Optional notes for the kitchen or delivery team">
-          <textarea
-            rows={2}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Please call before arriving…"
-            className="w-full rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
-          />
-        </Section>
-
-        <Section
-          title="Payment"
-          subtitle={
-            onlinePaymentAvailable
-              ? "Pay now securely online, or pay when your order arrives."
-              : "Pay when your order is delivered or picked up."
-          }
-        >
-          <div
-            className={cn(
-              "grid grid-cols-1 gap-1.5 min-[420px]:grid-cols-3 sm:gap-2",
-              !onlinePaymentAvailable && "hidden",
-            )}
-          >
-            <FulfillmentButton
-              active={payChoice === "FULL"}
-              onClick={() => setPayChoice("FULL")}
-              title="Pay in full"
-            />
-            <FulfillmentButton
-              active={payChoice === "ADVANCE"}
-              onClick={() => setPayChoice("ADVANCE")}
-              title="Pay advance"
-            />
-            <FulfillmentButton
-              active={payChoice === "COD"}
-              onClick={() => setPayChoice("COD")}
-              title="Pay on delivery"
-            />
-          </div>
-
-          {payChoice === "ADVANCE" && (
-            <Field
-              label="Advance amount"
-              required
-              error={errors.advanceAmount}
-              hint={`Rest (₹${Math.max(total - (Number(advanceAmount) || 0), 0).toFixed(0)}) is paid on delivery.`}
-              className="mt-3"
-            >
-              <Input
-                value={advanceAmount}
-                onChange={(v) => setAdvanceAmount(v.replace(/[^0-9.]/g, ""))}
-                placeholder="0"
-                inputMode="decimal"
+        {orderSteps.current === "address" && (
+          <Section>
+            <div className="space-y-4">
+              <CompactAddressFields
+                searchLabel="Find your address"
+                searchValue={mapSearchQuery}
+                onSearchChange={setMapSearchQuery}
+                onPlaceSelect={(place) => {
+                  if (place.line1) setLine1(place.line1);
+                  if (place.city) setLine2(place.city);
+                  if (place.pincode) setPincode(place.pincode);
+                }}
+                line1={line1}
+                line2={line2}
+                landmark={landmark}
+                pincode={pincode}
+                onLine1={setLine1}
+                onLine2={setLine2}
+                onLandmark={setLandmark}
+                onPincode={(v) => setPincode(v.replace(/\D/g, "").slice(0, 6))}
+                line1Error={errors.line1}
+                pincodeError={errors.pincode}
+                forceOpen={Boolean(errors.line1 || errors.pincode)}
+                line1Placeholder="Flat / building / street"
+                line2Placeholder="Area / locality"
+                landmarkPlaceholder="Near the metro station"
+                pincodePlaceholder="711202"
+                line2Label="Area"
+                besidePincode={
+                  PINCODE_RE.test(pincode) ? (
+                    pincodeCheck.isPending ? (
+                      <span className="self-end pb-2 text-xs text-ink-500">Checking…</span>
+                    ) : pincodeResult ? (
+                      pincodeResult.serviceable ? (
+                        <span className="self-end pb-2 text-xs text-emerald-700">
+                          {[pincodeResult.city, pincodeResult.area].filter(Boolean).join(" · ")}
+                          {lockedDeliveryFee == null
+                            ? ` · ₹${pincodeResult.deliveryFee} delivery`
+                            : ""}
+                        </span>
+                      ) : (
+                        <span className="self-end pb-2 text-xs text-brand-700">
+                          We may deliver here. Please call or whatsapp us to confirm
+                        </span>
+                      )
+                    ) : null
+                  ) : null
+                }
               />
-            </Field>
-          )}
+              <CheckRow
+                checked={billingSameAsDelivery}
+                onChange={setBillingSameAsDelivery}
+                title="Billing address is the same"
+                subtitle="Uncheck if the invoice should go elsewhere"
+              />
+              {!billingSameAsDelivery && (
+                <CompactAddressFields
+                  searchLabel="Find billing address"
+                  searchValue={billMapSearchQuery}
+                  onSearchChange={setBillMapSearchQuery}
+                  onPlaceSelect={(place) => {
+                    if (place.line1) setBillLine1(place.line1);
+                    if (place.city) setBillLine2(place.city);
+                    if (place.pincode) setBillPincode(place.pincode);
+                  }}
+                  line1={billLine1}
+                  line2={billLine2}
+                  landmark={billLandmark}
+                  pincode={billPincode}
+                  onLine1={setBillLine1}
+                  onLine2={setBillLine2}
+                  onLandmark={setBillLandmark}
+                  onPincode={(v) => setBillPincode(v.replace(/\D/g, "").slice(0, 6))}
+                  line1Error={errors.billLine1}
+                  pincodeError={errors.billPincode}
+                  forceOpen={Boolean(errors.billLine1 || errors.billPincode)}
+                  line1Placeholder="Flat / building / street"
+                  line2Placeholder="Area / locality"
+                  landmarkPlaceholder="Near the metro station"
+                  pincodePlaceholder="711202"
+                  line2Label="Area"
+                />
+              )}
+            </div>
+          </Section>
+        )}
 
-          {payChoice === "COD" ? (
-            <p className="mt-4 rounded-md bg-cream-50 px-3 py-2 text-xs text-ink-500">
-              Pay the full amount in cash or UPI when your order is delivered or picked up.
-            </p>
-          ) : (
-            <p className="mt-4 rounded-md bg-cream-50 px-3 py-2 text-xs text-ink-500">
-              After confirming, you'll be taken to Cashfree's secure page to pay
-              {payNowAmount > 0 ? ` ₹${payNowAmount.toFixed(2)}` : ""} by UPI, card or netbanking.
-            </p>
-          )}
-        </Section>
-
-        <div className="rounded-card border border-cream-200 bg-cream-50 p-5">
-          <SummaryRow label="Subtotal" value={subtotal} />
-          {discount > 0 && (
-            <SummaryRow
-              label={
-                link.discountType === "PERCENT"
-                  ? `Discount (${Number(link.discountValue)}%)`
-                  : "Discount"
+        {orderSteps.current === "pay" && (
+          <div className="space-y-5">
+            <Section
+              title="Anything else?"
+              subtitle="Optional notes for the kitchen or delivery team"
+            >
+              <textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Please call before arriving…"
+                className="w-full rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none"
+              />
+            </Section>
+            <Section
+              title="Payment"
+              subtitle={
+                onlinePaymentAvailable
+                  ? "Pay now securely online, or pay when your order arrives."
+                  : "Pay when your order is delivered or picked up."
               }
-              value={-discount}
-            />
-          )}
-          {fulfillment === "DELIVERY" && (
-            <SummaryRow
-              label={link.deliveryPaidToRider ? "Delivery (pay the rider)" : "Delivery"}
-              value={pincodeResult?.serviceable ? deliveryFee : null}
-              hint={pincodeResult?.serviceable ? undefined : "Enter pincode"}
-            />
-          )}
-          {gstOnTop > 0 && <SummaryRow label="GST" value={gstOnTop} />}
-          <hr className="my-3 border-cream-200" />
-          <div className="flex items-baseline justify-between">
-            <span className="text-sm text-ink-700">Total</span>
-            <span className="text-2xl font-semibold text-ink-900 tabular-nums">
-              ₹{total.toFixed(2)}
-            </span>
+            >
+              <div
+                className={cn(
+                  "grid grid-cols-1 gap-1.5 min-[420px]:grid-cols-3 sm:gap-2",
+                  !onlinePaymentAvailable && "hidden",
+                )}
+              >
+                <FulfillmentButton
+                  active={payChoice === "FULL"}
+                  onClick={() => setPayChoice("FULL")}
+                  title="Pay in full"
+                />
+                <FulfillmentButton
+                  active={payChoice === "ADVANCE"}
+                  onClick={() => setPayChoice("ADVANCE")}
+                  title="Pay advance"
+                />
+                <FulfillmentButton
+                  active={payChoice === "COD"}
+                  onClick={() => setPayChoice("COD")}
+                  title="Pay on delivery"
+                />
+              </div>
+              {payChoice === "ADVANCE" && (
+                <Field
+                  label="Advance amount"
+                  required
+                  error={errors.advanceAmount}
+                  hint={`Rest (₹${Math.max(total - (Number(advanceAmount) || 0), 0).toFixed(0)}) is paid on delivery.`}
+                  className="mt-3"
+                >
+                  <Input
+                    value={advanceAmount}
+                    onChange={(v) => setAdvanceAmount(v.replace(/[^0-9.]/g, ""))}
+                    placeholder="0"
+                    inputMode="decimal"
+                  />
+                </Field>
+              )}
+              {payChoice === "COD" ? (
+                <p className="mt-4 rounded-md bg-cream-50 px-3 py-2 text-xs text-ink-500">
+                  Pay the full amount in cash or UPI when your order is delivered or picked up.
+                </p>
+              ) : (
+                <p className="mt-4 rounded-md bg-cream-50 px-3 py-2 text-xs text-ink-500">
+                  After confirming, you'll be taken to Cashfree's secure page to pay
+                  {payNowAmount > 0 ? ` ₹${payNowAmount.toFixed(2)}` : ""} by UPI, card or
+                  netbanking.
+                </p>
+              )}
+            </Section>
+            <div className="rounded-card border border-cream-200 bg-cream-50 p-5">
+              <SummaryRow label="Subtotal" value={subtotal} />
+              {discount > 0 && (
+                <SummaryRow
+                  label={
+                    link.discountType === "PERCENT"
+                      ? `Discount (${Number(link.discountValue)}%)`
+                      : "Discount"
+                  }
+                  value={-discount}
+                />
+              )}
+              {fulfillment === "DELIVERY" && (
+                <SummaryRow
+                  label={link.deliveryPaidToRider ? "Delivery (pay the rider)" : "Delivery"}
+                  value={pincodeResult?.serviceable ? deliveryFee : null}
+                  hint={pincodeResult?.serviceable ? undefined : "Enter pincode"}
+                />
+              )}
+              {gstOnTop > 0 && <SummaryRow label="GST" value={gstOnTop} />}
+              <hr className="my-3 border-cream-200" />
+              <div className="flex items-baseline justify-between">
+                <span className="text-sm text-ink-700">Total</span>
+                <span className="text-2xl font-semibold text-ink-900 tabular-nums">
+                  ₹{total.toFixed(2)}
+                </span>
+              </div>
+              {link.deliveryPaidToRider && fulfillment === "DELIVERY" && deliveryFee > 0 && (
+                <p className="mt-1 text-xs text-ink-500">
+                  Includes ₹{deliveryFee.toFixed(0)} you'll pay the rider directly.
+                </p>
+              )}
+              {payChoice === "ADVANCE" && Number(advanceAmount) > 0 && (
+                <>
+                  <SummaryRow label="Paying now" value={Number(advanceAmount)} />
+                  <SummaryRow
+                    label="Due on delivery"
+                    value={Math.max(total - Number(advanceAmount), 0)}
+                  />
+                </>
+              )}
+              {payChoice === "COD" && <SummaryRow label="Due on delivery" value={total} />}
+              {submitError && (
+                <p className="mt-3 rounded-md bg-brand-100/60 px-3 py-2 text-xs text-brand-700">
+                  {submitError}
+                </p>
+              )}
+              <p className="mt-4 text-center text-[11px] text-ink-500">
+                By confirming you agree to the price locked above and our{" "}
+                <a
+                  href="/cancellation-policy"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-brand-600 underline"
+                >
+                  cancellation &amp; refund policy
+                </a>
+                .
+              </p>
+            </div>
           </div>
-          {link.deliveryPaidToRider && fulfillment === "DELIVERY" && deliveryFee > 0 && (
-            <p className="mt-1 text-xs text-ink-500">
-              Includes ₹{deliveryFee.toFixed(0)} you'll pay the rider directly.
-            </p>
-          )}
-          {payChoice === "ADVANCE" && Number(advanceAmount) > 0 && (
-            <>
-              <SummaryRow label="Paying now" value={Number(advanceAmount)} />
-              <SummaryRow
-                label="Due on delivery"
-                value={Math.max(total - Number(advanceAmount), 0)}
-              />
-            </>
-          )}
-          {payChoice === "COD" && <SummaryRow label="Due on delivery" value={total} />}
-
-          {submitError && (
-            <p className="mt-3 rounded-md bg-brand-100/60 px-3 py-2 text-xs text-brand-700">
-              {submitError}
-            </p>
-          )}
-
-          <BlockedTooltip message={missingHint} className="mt-4">
-            <button
-              ref={summaryButtonRef}
-              type="button"
-              onClick={submit}
-              disabled={place.isPending}
-              aria-disabled={!isValid}
-              className="block w-full rounded-full bg-brand-500 py-3 text-center text-sm font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:opacity-50 aria-disabled:hover:bg-brand-500"
-            >
-              {submitLabel}
-            </button>
-          </BlockedTooltip>
-          <p className="mt-2 text-center text-[11px] text-ink-500">
-            By confirming you agree to the price locked above and our{" "}
-            <a
-              href="/cancellation-policy"
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-brand-600 underline"
-            >
-              cancellation &amp; refund policy
-            </a>
-            .
-          </p>
-        </div>
-      </div>
-
-      <StickyPayBar
-        hidden={summaryButtonVisible}
-        amountLabel={
-          payingAdvance || (payChoice !== "COD" && payNowAmount > 0) ? "Paying now" : "Total"
-        }
-        amount={payingAdvance ? Number(advanceAmount) : payChoice !== "COD" ? bakeryTotal : total}
-        subLabel={
-          payingAdvance
-            ? `₹${Math.max(total - Number(advanceAmount), 0).toFixed(0)} on delivery`
-            : deliveryFeePending && !link.deliveryPaidToRider
-              ? "+ delivery"
-              : payChoice === "COD"
-                ? "Pay on delivery"
-                : link.deliveryPaidToRider && fulfillment === "DELIVERY" && deliveryFee > 0
-                  ? `+ ₹${deliveryFee.toFixed(0)} to the rider`
-                  : undefined
-        }
-        buttonLabel={submitLabel}
-        hint={missingHint}
-        disabled={place.isPending}
-        incomplete={!isValid}
-        onSubmit={submit}
-      />
+        )}
+      </OrderStepper>
     </section>
   );
 }
@@ -1029,88 +1078,21 @@ function LockedItemCard({
   );
 }
 
-function StickyPayBar({
-  hidden,
-  amountLabel,
-  amount,
-  subLabel,
-  hint,
-  buttonLabel,
-  disabled,
-  incomplete,
-  onSubmit,
-}: {
-  hidden: boolean;
-  amountLabel: string;
-  amount: number;
-  subLabel?: string;
-  hint?: string | null;
-  buttonLabel: string;
-  disabled: boolean;
-  /** Looks disabled but stays tappable, so a tap can point at what's missing. */
-  incomplete: boolean;
-  onSubmit: () => void;
-}) {
-  return (
-    <div
-      aria-hidden={hidden}
-      className={cn(
-        "fixed inset-x-0 bottom-0 z-30 border-t border-cream-200 bg-white/95 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)] backdrop-blur transition-transform duration-200 sm:px-4",
-        hidden && "pointer-events-none translate-y-full",
-      )}
-    >
-      <div className="mx-auto flex max-w-3xl min-w-0 items-center gap-2 sm:gap-6">
-        <div className="min-w-0 flex-1">
-          <p className="text-[11px] text-ink-500">{amountLabel}</p>
-          <p className="text-lg leading-tight font-semibold text-ink-900 tabular-nums">
-            ₹{amount.toFixed(2)}
-          </p>
-          {subLabel && <p className="truncate text-[11px] text-ink-500">{subLabel}</p>}
-        </div>
-        <BlockedTooltip
-          message={hidden ? null : (hint ?? null)}
-          align="end"
-          className="min-w-0 shrink"
-        >
-          <button
-            type="button"
-            tabIndex={hidden ? -1 : undefined}
-            onClick={onSubmit}
-            disabled={disabled}
-            aria-disabled={incomplete}
-            className="max-w-full rounded-full bg-brand-500 px-3 py-2.5 text-center text-xs leading-snug font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:opacity-50 aria-disabled:hover:bg-brand-500 sm:min-w-56 sm:px-8 sm:py-3 sm:text-sm"
-          >
-            {buttonLabel}
-          </button>
-        </BlockedTooltip>
-      </div>
-    </div>
-  );
-}
-
 function Section({
   title,
   subtitle,
   children,
 }: {
-  title: string;
+  title?: string;
   subtitle?: string;
   children: React.ReactNode;
 }) {
   return (
     <section className="min-w-0 rounded-card border border-cream-200 bg-white p-3.5 sm:p-5">
-      <h2 className="font-display text-lg text-ink-900">{title}</h2>
+      {title && <h2 className="font-display text-lg text-ink-900">{title}</h2>}
       {subtitle && <p className="mt-0.5 text-xs text-ink-500">{subtitle}</p>}
-      <div className={cn(!subtitle && "mt-3")}>{children}</div>
+      <div className={cn(title && !subtitle && "mt-3")}>{children}</div>
     </section>
-  );
-}
-
-function ColumnLabel({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <p className={cn("text-[11px] font-semibold tracking-wider text-ink-500 uppercase", className)}>
-      {children}
-    </p>
   );
 }
 

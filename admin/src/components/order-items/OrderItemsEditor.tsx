@@ -31,6 +31,7 @@ type Props = {
   mode?: "take" | "edit";
   extraAction?: ReactNode;
   itemFooter?: (item: OrderItemDraft) => ReactNode;
+  footer?: ReactNode;
 };
 
 export function OrderItemsEditor({
@@ -43,6 +44,7 @@ export function OrderItemsEditor({
   mode = "take",
   extraAction,
   itemFooter,
+  footer,
 }: Props) {
   const { data: products = EMPTY_PRODUCTS } = useAllAdminProducts();
   const { data: categoryTree = EMPTY_TREE } = useCategoryTree();
@@ -99,7 +101,9 @@ export function OrderItemsEditor({
         item={item}
         products={products}
         catalogPicker={catalogPicker}
-        shopCategoryOptions={mode === "edit" ? shopCategoryOptions : canAddProducts ? shopCategoryOptions : null}
+        shopCategoryOptions={
+          mode === "edit" ? shopCategoryOptions : canAddProducts ? shopCategoryOptions : null
+        }
         flavours={flavours}
         allToppings={allToppings}
         allAddons={allAddons}
@@ -109,20 +113,22 @@ export function OrderItemsEditor({
         mode={mode}
         footer={itemFooter?.(item)}
       />
-      {ctx && (
-        <ReorderHandle layout="below" {...ctx.handleProps} />
-      )}
+      {ctx && <ReorderHandle layout="below" {...ctx.handleProps} />}
     </div>
   );
 
   const rows = canReorder ? (
     <ReorderList items={items} onReorder={onReorder!} className={listClassName}>
-      {(item, ctx) => renderRow(item, items.findIndex((it) => it.id === item.id), ctx)}
+      {(item, ctx) =>
+        renderRow(
+          item,
+          items.findIndex((it) => it.id === item.id),
+          ctx,
+        )
+      }
     </ReorderList>
   ) : (
-    <div className={listClassName}>
-      {items.map((item, idx) => renderRow(item, idx))}
-    </div>
+    <div className={listClassName}>{items.map((item, idx) => renderRow(item, idx))}</div>
   );
 
   if (mode === "edit") {
@@ -133,6 +139,7 @@ export function OrderItemsEditor({
           {extraAction}
         </div>
         <div className="mt-2.5">{rows}</div>
+        {footer}
       </div>
     );
   }
@@ -144,6 +151,7 @@ export function OrderItemsEditor({
       action={addButtons}
     >
       {rows}
+      {footer}
     </FormSection>
   );
 }
