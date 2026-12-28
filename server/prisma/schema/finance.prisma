@@ -244,6 +244,16 @@ model PlatformPayout {
   /// Midnight UTC of the IST shop day the payout landed.
   payoutDate      DateTime      @db.Date
   amount          Decimal       @db.Decimal(10, 2)
+  /// Weekly statement. Deductions may be typed plus or minus; payout is A+B+C+D+E+F+G after signs.
+  orderCount            Int?
+  grossOrderValue       Decimal? @db.Decimal(10, 2)
+  discountsPromotions   Decimal? @db.Decimal(10, 2)
+  netOrderValue         Decimal? @db.Decimal(10, 2)
+  serviceFee            Decimal? @db.Decimal(10, 2)
+  investmentGrowth      Decimal? @db.Decimal(10, 2)
+  taxDeductions         Decimal? @db.Decimal(10, 2)
+  refundsAdditions      Decimal? @db.Decimal(10, 2)
+  penaltiesOther        Decimal? @db.Decimal(10, 2)
   companyName     String
   restaurantId    String
   /// Optional week this payout covers.

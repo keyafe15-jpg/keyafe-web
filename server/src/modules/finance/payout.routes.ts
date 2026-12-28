@@ -19,6 +19,7 @@ import {
   getPlatformPayoutTotals,
   listOutlets,
   requireActiveOutlet,
+  resolvePayoutFigures,
   serializeOutlet,
   serializePayout,
   snapshotFromOutlet,
@@ -40,13 +41,38 @@ const outletBodySchema = z.object({
     .transform((v) => v || null),
 });
 
+const optionalMoney = z.union([z.number(), z.string(), z.null(), z.undefined()]).transform((v) => {
+  if (v == null || v === "") return null;
+  const n = typeof v === "number" ? v : Number(String(v).trim().replace(/,/g, ""));
+  if (!Number.isFinite(n)) return null;
+  return money(n);
+});
+
+const optionalOrderCount = z
+  .union([z.number(), z.string(), z.null(), z.undefined()])
+  .transform((v) => {
+    if (v == null || v === "") return null;
+    const n = typeof v === "number" ? v : Number(String(v).trim().replace(/,/g, ""));
+    if (!Number.isFinite(n)) return null;
+    return Math.trunc(n);
+  })
+  .pipe(z.number().int().min(0).max(1_000_000).nullable());
+
 const payoutBodySchema = z
   .object({
     outletId: z.string().trim().min(1),
     payoutDate: z.string().trim(),
     amount: z.coerce.number().positive(),
-    periodFrom: z.string().trim().optional().nullable(),
-    periodTo: z.string().trim().optional().nullable(),
+    periodFrom: z.string().trim().min(1, "Add the week start date"),
+    periodTo: z.string().trim().min(1, "Add the week end date"),
+    orderCount: optionalOrderCount,
+    grossOrderValue: optionalMoney,
+    discountsPromotions: optionalMoney,
+    serviceFee: optionalMoney,
+    investmentGrowth: optionalMoney,
+    taxDeductions: optionalMoney,
+    refundsAdditions: optionalMoney,
+    penaltiesOther: optionalMoney,
     notes: z
       .string()
       .trim()
@@ -56,15 +82,7 @@ const payoutBodySchema = z
       .transform((v) => v || null),
   })
   .superRefine((data, ctx) => {
-    const from = data.periodFrom?.trim() || "";
-    const to = data.periodTo?.trim() || "";
-    if (from && !to) {
-      ctx.addIssue({ code: "custom", path: ["periodTo"], message: "Add the week end date" });
-    }
-    if (to && !from) {
-      ctx.addIssue({ code: "custom", path: ["periodFrom"], message: "Add the week start date" });
-    }
-    if (from && to && from > to) {
+    if (data.periodFrom > data.periodTo) {
       ctx.addIssue({
         code: "custom",
         path: ["periodTo"],
@@ -77,6 +95,45 @@ function periodDates(from?: string | null, to?: string | null) {
   const start = from?.trim() ? parseDateKey(from) : null;
   const end = to?.trim() ? parseDateKey(to) : null;
   return { periodFrom: start, periodTo: end };
+}
+
+function statementData(parsed: z.infer<typeof payoutBodySchema>): {
+  amount: number;
+  orderCount: number | null;
+  grossOrderValue: number | null;
+  discountsPromotions: number | null;
+  netOrderValue: number | null;
+  serviceFee: number | null;
+  investmentGrowth: number | null;
+  taxDeductions: number | null;
+  refundsAdditions: number | null;
+  penaltiesOther: number | null;
+} {
+  const figures = resolvePayoutFigures(
+    {
+      orderCount: parsed.orderCount,
+      grossOrderValue: parsed.grossOrderValue,
+      discountsPromotions: parsed.discountsPromotions,
+      serviceFee: parsed.serviceFee,
+      investmentGrowth: parsed.investmentGrowth,
+      taxDeductions: parsed.taxDeductions,
+      refundsAdditions: parsed.refundsAdditions,
+      penaltiesOther: parsed.penaltiesOther,
+    },
+    parsed.amount,
+  );
+  return {
+    amount: figures.amount,
+    orderCount: figures.orderCount,
+    grossOrderValue: figures.lines?.grossOrderValue ?? null,
+    discountsPromotions: figures.lines?.discountsPromotions ?? null,
+    netOrderValue: figures.netOrderValue,
+    serviceFee: figures.lines?.serviceFee ?? null,
+    investmentGrowth: figures.lines?.investmentGrowth ?? null,
+    taxDeductions: figures.lines?.taxDeductions ?? null,
+    refundsAdditions: figures.lines?.refundsAdditions ?? null,
+    penaltiesOther: figures.lines?.penaltiesOther ?? null,
+  };
 }
 
 adminPayoutRouter.get("/outlets", async (req, res) => {
@@ -264,8 +321,8 @@ adminPayoutRouter.post("/", async (req, res) => {
   const created = await prisma.platformPayout.create({
     data: {
       ...snapshotFromOutlet(outlet),
+      ...statementData(parsed.data),
       payoutDate: parseDateKey(parsed.data.payoutDate),
-      amount: parsed.data.amount,
       periodFrom,
       periodTo,
       notes: parsed.data.notes,
@@ -289,8 +346,8 @@ adminPayoutRouter.patch("/:id", async (req, res) => {
     where: { id },
     data: {
       ...snapshotFromOutlet(outlet),
+      ...statementData(parsed.data),
       payoutDate: parseDateKey(parsed.data.payoutDate),
-      amount: parsed.data.amount,
       periodFrom,
       periodTo,
       notes: parsed.data.notes,

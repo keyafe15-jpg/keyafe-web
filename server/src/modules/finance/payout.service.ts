@@ -49,6 +49,93 @@ export function serializeOutlet(row: PayoutOutlet) {
   };
 }
 
+function moneyOrNull(
+  n: number | string | { toString(): string } | null | undefined,
+): number | null {
+  if (n == null) return null;
+  return money(n);
+}
+
+export type PayoutStatementLines = {
+  orderCount: number | null;
+  grossOrderValue: number | null;
+  discountsPromotions: number | null;
+  serviceFee: number | null;
+  investmentGrowth: number | null;
+  taxDeductions: number | null;
+  refundsAdditions: number | null;
+  penaltiesOther: number | null;
+};
+
+/** B, C, D, E, G: a typed plus is a deduction. Keep an explicit minus. */
+export function deductionLine(n: number): number {
+  return n > 0 ? -n : n;
+}
+
+export function hasStatementLines(lines: Omit<PayoutStatementLines, "orderCount">): boolean {
+  return [
+    lines.grossOrderValue,
+    lines.discountsPromotions,
+    lines.serviceFee,
+    lines.investmentGrowth,
+    lines.taxDeductions,
+    lines.refundsAdditions,
+    lines.penaltiesOther,
+  ].some((n) => n != null);
+}
+
+/** Net = A − B. Payout = A + B + C + D + E + F + G after deduction signs. */
+export function computePayoutFromLines(lines: Omit<PayoutStatementLines, "orderCount">): {
+  netOrderValue: number;
+  amount: number;
+} {
+  const A = lines.grossOrderValue ?? 0;
+  const B = deductionLine(lines.discountsPromotions ?? 0);
+  const C = deductionLine(lines.serviceFee ?? 0);
+  const D = deductionLine(lines.investmentGrowth ?? 0);
+  const E = deductionLine(lines.taxDeductions ?? 0);
+  const F = lines.refundsAdditions ?? 0;
+  const G = deductionLine(lines.penaltiesOther ?? 0);
+  return {
+    netOrderValue: money(A + B),
+    amount: money(A + B + C + D + E + F + G),
+  };
+}
+
+export function resolvePayoutFigures(
+  lines: PayoutStatementLines,
+  typedAmount?: number,
+): {
+  amount: number;
+  netOrderValue: number | null;
+  orderCount: number | null;
+  lines: Omit<PayoutStatementLines, "orderCount"> | null;
+} {
+  const amount = typedAmount ?? 0;
+  if (!(amount > 0)) throw HttpError.badRequest("Enter the payout amount.");
+  const orderCount = lines.orderCount;
+  if (!hasStatementLines(lines) && orderCount == null) {
+    return { amount: money(amount), netOrderValue: null, orderCount: null, lines: null };
+  }
+  const computed = hasStatementLines(lines) ? computePayoutFromLines(lines) : null;
+  return {
+    amount: money(amount),
+    netOrderValue: computed?.netOrderValue ?? null,
+    orderCount,
+    lines: hasStatementLines(lines)
+      ? {
+          grossOrderValue: lines.grossOrderValue,
+          discountsPromotions: lines.discountsPromotions,
+          serviceFee: lines.serviceFee,
+          investmentGrowth: lines.investmentGrowth,
+          taxDeductions: lines.taxDeductions,
+          refundsAdditions: lines.refundsAdditions,
+          penaltiesOther: lines.penaltiesOther,
+        }
+      : null,
+  };
+}
+
 export function serializePayout(row: PlatformPayout) {
   return {
     id: row.id,
@@ -56,6 +143,15 @@ export function serializePayout(row: PlatformPayout) {
     platform: row.platform,
     payoutDate: dateKey(row.payoutDate),
     amount: money(row.amount),
+    orderCount: row.orderCount,
+    grossOrderValue: moneyOrNull(row.grossOrderValue),
+    discountsPromotions: moneyOrNull(row.discountsPromotions),
+    netOrderValue: moneyOrNull(row.netOrderValue),
+    serviceFee: moneyOrNull(row.serviceFee),
+    investmentGrowth: moneyOrNull(row.investmentGrowth),
+    taxDeductions: moneyOrNull(row.taxDeductions),
+    refundsAdditions: moneyOrNull(row.refundsAdditions),
+    penaltiesOther: moneyOrNull(row.penaltiesOther),
     companyName: row.companyName,
     restaurantId: row.restaurantId,
     periodFrom: row.periodFrom ? dateKey(row.periodFrom) : null,

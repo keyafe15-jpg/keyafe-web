@@ -21,6 +21,15 @@ export interface AdminPayout {
   platform: string;
   payoutDate: string;
   amount: number;
+  orderCount: number | null;
+  grossOrderValue: number | null;
+  discountsPromotions: number | null;
+  netOrderValue: number | null;
+  serviceFee: number | null;
+  investmentGrowth: number | null;
+  taxDeductions: number | null;
+  refundsAdditions: number | null;
+  penaltiesOther: number | null;
   companyName: string;
   restaurantId: string;
   periodFrom: string | null;
@@ -35,8 +44,16 @@ export interface PayoutPayload {
   outletId: string;
   payoutDate: string;
   amount: number;
-  periodFrom?: string | null;
-  periodTo?: string | null;
+  periodFrom: string;
+  periodTo: string;
+  orderCount?: number | null;
+  grossOrderValue?: number | null;
+  discountsPromotions?: number | null;
+  serviceFee?: number | null;
+  investmentGrowth?: number | null;
+  taxDeductions?: number | null;
+  refundsAdditions?: number | null;
+  penaltiesOther?: number | null;
   notes?: string | null;
 }
 

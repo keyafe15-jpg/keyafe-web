@@ -72,7 +72,7 @@ export function PayoutsListPage() {
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-slate-900">Payouts</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Weekly settlements, typed in by hand. Counted in Total sales.
+            Weekly settlements, typed in by hand. Counted in Total sales on the payout date.
             {searching
               ? ` · ${total} match${total === 1 ? "" : "es"} for “${search}”`
               : ` · ${total} in this range`}
@@ -206,6 +206,11 @@ export function PayoutsListPage() {
                           {formatBooksDate(row.periodFrom)} – {formatBooksDate(row.periodTo)}
                         </p>
                       )}
+                      {row.orderCount != null && (
+                        <p className="text-xs text-slate-500">
+                          {row.orderCount} order{row.orderCount === 1 ? "" : "s"}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-slate-700">{platformLabel(row.platform)}</td>
                     <td className="px-4 py-3 text-slate-900">{row.companyName}</td>
@@ -245,6 +250,9 @@ export function PayoutsListPage() {
                       </p>
                       <p className="mt-0.5 text-xs text-slate-500">
                         {formatBooksDate(row.payoutDate)} · {row.restaurantId}
+                        {row.orderCount != null
+                          ? ` · ${row.orderCount} order${row.orderCount === 1 ? "" : "s"}`
+                          : ""}
                       </p>
                     </div>
                     <span className="shrink-0 text-sm font-medium text-slate-900 tabular-nums">
