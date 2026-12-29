@@ -46,8 +46,42 @@ export function useWhatsAppApiStatus() {
   });
 }
 
+export type WhatsAppTemplateKey =
+  | "order_confirm"
+  | "new_order_staff"
+  | "order_updated"
+  | "order_cancelled"
+  | "order_cancelled_staff";
+
+export type WhatsAppTemplateRow = {
+  key: WhatsAppTemplateKey;
+  label: string;
+  audience: "customer" | "staff";
+  when: string;
+  name: string;
+  language: string;
+  bodyParamCount: number;
+  msg91Status: string | null;
+  msg91BodyVars: number | null;
+  msg91Language: string | null;
+};
+
+export type WhatsAppTemplatesResponse = {
+  templates: WhatsAppTemplateRow[];
+  staffTo: string[];
+};
+
+export function useWhatsAppTemplates() {
+  return useQuery<WhatsAppTemplatesResponse>({
+    queryKey: ["admin", "business", "whatsapp-templates"],
+    queryFn: () => api.get<WhatsAppTemplatesResponse>("/admin/business/whatsapp-templates"),
+    staleTime: 15_000,
+  });
+}
+
 export type WhatsAppTestResult = {
   ok: true;
+  template?: WhatsAppTemplateKey;
   to: string[];
   requestId: string | null;
   delivery: {
@@ -60,7 +94,7 @@ export type WhatsAppTestResult = {
 
 export function useSendWhatsAppTest() {
   return useMutation({
-    mutationFn: (phone?: string) =>
-      api.post<WhatsAppTestResult>("/admin/business/whatsapp-test", phone ? { phone } : {}),
+    mutationFn: (input: { phone?: string; template?: WhatsAppTemplateKey } = {}) =>
+      api.post<WhatsAppTestResult>("/admin/business/whatsapp-test", input),
   });
 }

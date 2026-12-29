@@ -7,6 +7,7 @@ const MSG91_WA_TEXT_URL = `${MSG91_WA_BASE}/whatsapp-outbound-message/`;
 /** Approved templates — https://docs.msg91.com/whatsapp/template-bulk */
 const MSG91_WA_BULK_URL = `${MSG91_WA_BASE}/whatsapp-outbound-message/bulk/`;
 const MSG91_WA_NUMBERS_URL = `${MSG91_WA_BASE}/whatsapp-activation/`;
+const MSG91_WA_TEMPLATES_URL = `${MSG91_WA_BASE}/get-template-client`;
 const MSG91_WA_LOGS_URL = "https://control.msg91.com/api/v5/report/logs/p/wa";
 
 function digits(phone: string): string {
@@ -204,6 +205,203 @@ function templateLanguage(template: string): string {
   return env.WHATSAPP_TEMPLATE_LANG;
 }
 
+export const WHATSAPP_TEMPLATE_KEYS = [
+  "order_confirm",
+  "new_order_staff",
+  "order_updated",
+  "order_cancelled",
+  "order_cancelled_staff",
+] as const;
+
+export type WhatsAppTemplateKey = (typeof WHATSAPP_TEMPLATE_KEYS)[number];
+
+type TemplateCatalogEntry = {
+  key: WhatsAppTemplateKey;
+  label: string;
+  audience: "customer" | "staff";
+  when: string;
+  name: () => string;
+};
+
+const TEMPLATE_CATALOG: TemplateCatalogEntry[] = [
+  {
+    key: "order_confirm",
+    label: "Order confirmed",
+    audience: "customer",
+    when: "New paid / COD order",
+    name: () => env.WHATSAPP_TPL_ORDER_CONFIRM,
+  },
+  {
+    key: "new_order_staff",
+    label: "New order",
+    audience: "staff",
+    when: "Same moment as customer confirm — every staff number",
+    name: () => env.WHATSAPP_TPL_NEW_ORDER_STAFF,
+  },
+  {
+    key: "order_updated",
+    label: "Order updated",
+    audience: "customer",
+    when: "Admin changes items / price / date",
+    name: () => env.WHATSAPP_TPL_ORDER_UPDATED,
+  },
+  {
+    key: "order_cancelled",
+    label: "Order cancelled",
+    audience: "customer",
+    when: "Customer or admin cancels",
+    name: () => env.WHATSAPP_TPL_CANCELLED,
+  },
+  {
+    key: "order_cancelled_staff",
+    label: "Order cancelled",
+    audience: "staff",
+    when: "Same moment as customer cancel — every staff number",
+    name: () => env.WHATSAPP_TPL_CANCELLED_STAFF,
+  },
+];
+
+type Msg91TemplateMeta = {
+  name: string;
+  language: string;
+  status: string;
+  bodyVariableCount: number;
+  urlButtonNeedsParam: boolean;
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function countPlaceholders(text: string): number {
+  const hits = [...text.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+  return hits.length === 0 ? 0 : Math.max(...hits);
+}
+
+function parseMsg91TemplateRow(row: unknown): Msg91TemplateMeta | null {
+  const rec = asRecord(row);
+  if (!rec) return null;
+  const name = String(rec.name ?? rec.template_name ?? rec.element_name ?? "").trim();
+  if (!name) return null;
+  const language = String(
+    rec.language ?? rec.template_language ?? rec.language_code ?? "",
+  ).trim();
+  const status = String(rec.status ?? rec.template_status ?? "").trim();
+
+  let components: unknown = rec.components ?? rec.template_components ?? rec.component;
+  if (typeof components === "string") {
+    try {
+      components = JSON.parse(components);
+    } catch {
+      components = [];
+    }
+  }
+
+  let bodyVariableCount = 0;
+  let urlButtonNeedsParam = false;
+  const listed =
+    Number(rec.variable_count ?? rec.no_of_variable ?? rec.body_variable_count) || 0;
+  if (listed > 0) bodyVariableCount = listed;
+
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const obj = asRecord(node);
+    if (!obj) return;
+    const type = String(obj.type ?? obj.component_type ?? "").toUpperCase();
+    const text = String(obj.text ?? obj.body ?? obj.value ?? "");
+    if (type === "BODY" || type === "HEADER") {
+      bodyVariableCount = Math.max(bodyVariableCount, countPlaceholders(text));
+    } else if (text && !type) {
+      bodyVariableCount = Math.max(bodyVariableCount, countPlaceholders(text));
+    }
+    const url = String(obj.url ?? obj.website_url ?? "");
+    const btnType = String(obj.sub_type ?? obj.subtype ?? obj.type ?? "").toLowerCase();
+    if ((btnType === "url" || type === "URL") && (url.includes("{{") || text.includes("{{"))) {
+      urlButtonNeedsParam = true;
+    }
+    if (obj.buttons) walk(obj.buttons);
+    if (obj.button) walk(obj.button);
+  };
+  walk(components);
+
+  return { name, language, status, bodyVariableCount, urlButtonNeedsParam };
+}
+
+let templateMetaCache: { at: number; rows: Msg91TemplateMeta[] } | null = null;
+const TEMPLATE_META_TTL_MS = 60_000;
+
+async function fetchMsg91TemplateMeta(): Promise<Msg91TemplateMeta[]> {
+  if (!waAuthKey() || !env.MSG91_WHATSAPP_NUMBER) return [];
+  if (templateMetaCache && Date.now() - templateMetaCache.at < TEMPLATE_META_TTL_MS) {
+    return templateMetaCache.rows;
+  }
+  try {
+    const url = `${MSG91_WA_TEMPLATES_URL}/${integratedNumber()}`;
+    const res = await fetch(url, { headers: msg91Headers() });
+    const raw = await res.text();
+    const parsed = raw ? (JSON.parse(raw) as unknown) : {};
+    const rec = asRecord(parsed);
+    const rows = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(rec?.data)
+        ? rec.data
+        : Array.isArray(rec?.templates)
+          ? rec.templates
+          : [];
+    const listed = rows
+      .map(parseMsg91TemplateRow)
+      .filter((row): row is Msg91TemplateMeta => Boolean(row));
+    templateMetaCache = { at: Date.now(), rows: listed };
+    return listed;
+  } catch (err) {
+    logger.warn({ err }, "whatsapp could not list MSG91 templates");
+    return templateMetaCache?.rows ?? [];
+  }
+}
+
+function pickTemplateMeta(
+  rows: Msg91TemplateMeta[],
+  name: string,
+  preferredLanguage: string,
+): Msg91TemplateMeta | undefined {
+  const matches = rows.filter((row) => row.name === name);
+  return (
+    matches.find((row) => row.language === preferredLanguage) ??
+    matches.find((row) => row.status.toLowerCase() === "approved") ??
+    matches[0]
+  );
+}
+
+async function resolveTemplateMeta(name: string): Promise<Msg91TemplateMeta | undefined> {
+  const preferred = templateLanguage(name);
+  return pickTemplateMeta(await fetchMsg91TemplateMeta(), name, preferred);
+}
+
+export async function listWhatsAppTemplates() {
+  const rows = await fetchMsg91TemplateMeta();
+  return TEMPLATE_CATALOG.map((entry) => {
+    const name = entry.name();
+    const fallbackLanguage = templateLanguage(name);
+    const meta = pickTemplateMeta(rows, name, fallbackLanguage);
+    return {
+      key: entry.key,
+      label: entry.label,
+      audience: entry.audience,
+      when: entry.when,
+      name,
+      language: meta?.language || fallbackLanguage,
+      msg91Status: meta?.status || null,
+      msg91BodyVars: meta?.bodyVariableCount ?? null,
+      msg91Language: meta?.language || null,
+    };
+  });
+}
+
 type Msg91Component = { type: string; value: string; subtype?: string };
 
 function templateComponents(args: {
@@ -255,21 +453,28 @@ export async function sendWhatsAppTemplate(args: {
   orderId?: string;
   orderNumber?: string;
 }): Promise<WhatsAppSendResult> {
-  const to = [...new Set((Array.isArray(args.to) ? args.to : [args.to]).map(digits))].filter(
+  const sender = env.MSG91_WHATSAPP_NUMBER ? digits(env.MSG91_WHATSAPP_NUMBER) : "";
+  const requested = [...new Set((Array.isArray(args.to) ? args.to : [args.to]).map(digits))].filter(
     (p) => p.length >= 10,
   );
-  const language = templateLanguage(args.template);
+  const to = requested.filter((p) => p !== sender);
+  const meta = isWhatsAppConfigured() ? await resolveTemplateMeta(args.template) : undefined;
+  const language = meta?.language || templateLanguage(args.template);
+  const buttonUrlSuffix =
+    meta && !meta.urlButtonNeedsParam ? undefined : args.buttonUrlSuffix;
   const base = {
     event: args.event,
     orderId: args.orderId,
     orderNumber: args.orderNumber,
     template: args.template,
     language,
+    msg91Status: meta?.status,
+    msg91BodyVars: meta?.bodyVariableCount,
     to: to.map(maskWaPhone),
     toCount: to.length,
     bodyParamCount: args.bodyParams.length,
     bodyParamLengths: args.bodyParams.map((p) => waText(p).length),
-    hasButton: Boolean(args.buttonUrlSuffix),
+    hasButton: Boolean(buttonUrlSuffix),
     hasHeaderImage: Boolean(args.headerImageUrl),
     configured: isWhatsAppConfigured(),
     hasAuthKey: Boolean(waAuthKey()),
@@ -280,6 +485,17 @@ export async function sendWhatsAppTemplate(args: {
   };
 
   logger.info(base, "whatsapp send start");
+
+  if (
+    meta &&
+    meta.bodyVariableCount > 0 &&
+    meta.bodyVariableCount !== args.bodyParams.length
+  ) {
+    logger.warn(
+      { ...base, expected: meta.bodyVariableCount, sent: args.bodyParams.length },
+      "whatsapp body param count differs from MSG91 template",
+    );
+  }
 
   if (!isWhatsAppConfigured()) {
     logger.warn(
@@ -295,8 +511,19 @@ export async function sendWhatsAppTemplate(args: {
   }
 
   if (to.length === 0) {
-    logger.warn({ ...base, reason: "no_recipient" }, "whatsapp skipped — no recipient");
-    return { ok: false, skipped: true, reason: "No recipient number.", to: [] };
+    const onlyBusiness = requested.length > 0 && requested.every((p) => p === sender);
+    logger.warn(
+      { ...base, reason: onlyBusiness ? "business_number" : "no_recipient" },
+      "whatsapp skipped — no recipient",
+    );
+    return {
+      ok: false,
+      skipped: true,
+      reason: onlyBusiness
+        ? "Don’t send to the business WhatsApp number itself. Use your personal phone."
+        : "No recipient number.",
+      to: requested.map(maskWaPhone),
+    };
   }
 
   const body = {
@@ -314,7 +541,7 @@ export async function sendWhatsAppTemplate(args: {
         to_and_components: [
           {
             to,
-            components: templateComponents(args),
+            components: templateComponents({ ...args, buttonUrlSuffix }),
           },
         ],
       },
@@ -435,25 +662,3 @@ export async function sendWhatsAppText(args: {
   }
 }
 
-/**
- * Sample order-confirmation template. Templates can start a chat; session
- * text cannot, so a “success” on sendWhatsAppText often never arrives.
- */
-export async function sendWhatsAppTest(to: string): Promise<WhatsAppSendResult> {
-  const dest = digits(to);
-  const sender = env.MSG91_WHATSAPP_NUMBER ? integratedNumber() : "";
-  if (sender && dest === sender) {
-    return {
-      ok: false,
-      reason: "Don’t send to the business WhatsApp number itself. Use your personal phone.",
-      to: [maskWaPhone(dest)],
-    };
-  }
-  return sendWhatsAppTemplate({
-    event: "manual_test",
-    orderNumber: "KEY-TEST-000",
-    to: dest,
-    template: env.WHATSAPP_TPL_ORDER_CONFIRM,
-    bodyParams: ["Test", "KEY-TEST-000"],
-  });
-}

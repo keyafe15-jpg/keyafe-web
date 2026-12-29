@@ -8,9 +8,14 @@ import { FALLBACK_SELLER_STATE_CODE } from "../orders/order.tax.js";
 import {
   getWhatsAppApiStatus,
   lookupWhatsAppDelivery,
-  sendWhatsAppTest,
   staffWhatsAppFromEnv,
+  WHATSAPP_TEMPLATE_KEYS,
 } from "../../lib/whatsapp.js";
+import {
+  isStaffWhatsAppTemplate,
+  listOrderWhatsAppTemplates,
+  sendWhatsAppTemplateTest,
+} from "../orders/order.whatsapp.js";
 import { normalizePhone } from "./businessContact.js";
 import {
   getPublicStoreProfile,
@@ -192,20 +197,30 @@ adminBusinessRouter.get("/whatsapp-status", async (_req, res) => {
   res.json(await getWhatsAppApiStatus());
 });
 
-adminBusinessRouter.post("/whatsapp-test", async (req, res) => {
-  const parsed = z.object({ phone: z.string().trim().optional() }).safeParse(req.body ?? {});
-  if (!parsed.success) throw HttpError.badRequest("Invalid phone");
+adminBusinessRouter.get("/whatsapp-templates", async (_req, res) => {
+  res.json(await listOrderWhatsAppTemplates());
+});
 
+adminBusinessRouter.post("/whatsapp-test", async (req, res) => {
+  const parsed = z
+    .object({
+      phone: z.string().trim().optional(),
+      template: z.enum(WHATSAPP_TEMPLATE_KEYS).optional(),
+    })
+    .safeParse(req.body ?? {});
+  if (!parsed.success) throw HttpError.badRequest("Invalid phone or template");
+
+  const template = parsed.data.template ?? "order_confirm";
   const settings = await prisma.businessSettings.findFirst({ select: { supportPhone: true } });
   const fallback = staffWhatsAppFromEnv()[0];
   const raw = parsed.data.phone || settings?.supportPhone || fallback;
-  if (!raw) {
+  if (!isStaffWhatsAppTemplate(template) && !raw) {
     throw HttpError.badRequest(
       "No number to send to. Add a support phone, or type one on the test button.",
     );
   }
 
-  const result = await sendWhatsAppTest(raw);
+  const result = await sendWhatsAppTemplateTest(template, raw || "9000000000");
   if (!result.ok) {
     const err =
       result.skipped
@@ -222,6 +237,7 @@ adminBusinessRouter.post("/whatsapp-test", async (req, res) => {
 
   res.json({
     ok: true,
+    template,
     to: result.to,
     requestId: result.requestId ?? null,
     delivery,
