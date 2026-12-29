@@ -2,7 +2,8 @@ import {
   DndContext,
   type DragEndEvent,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   closestCenter,
   useSensor,
   useSensors,
@@ -74,7 +75,8 @@ export function ReorderList<T>({
 }: ReorderListProps<T>) {
   const ids = items.map(getId);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
@@ -152,11 +154,8 @@ export function ReorderHandle({
       aria-label="Drag to reorder"
       title="Drag to reorder"
       className={cn(
-        // touch-none stops mobile browsers from claiming the gesture as a scroll.
         "inline-flex shrink-0 cursor-grab touch-none items-center justify-center text-slate-400 transition select-none hover:bg-slate-100 hover:text-slate-700 active:cursor-grabbing active:bg-slate-100",
-        below
-          ? "mt-0.5 h-6 w-full rounded-md"
-          : "h-9 w-9 rounded-md md:h-8 md:w-8",
+        below ? "mx-auto mt-0.5 h-8 w-10 rounded-md" : "h-9 w-9 rounded-md md:h-8 md:w-8",
         className,
       )}
       {...props}

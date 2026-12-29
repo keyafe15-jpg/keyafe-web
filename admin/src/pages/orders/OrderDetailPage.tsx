@@ -17,7 +17,6 @@ import {
 import {
   useAdminOrder,
   useDeleteOrder,
-  useReorderOrderItems,
   useDownloadChallan,
   useDownloadInvoice,
   useEmailInvoice,
@@ -60,7 +59,6 @@ import { OrderItemCard, SlotSelect, slotLabelFor } from "@/components/orders/Ord
 import { ShareOrderButton } from "@/components/orders/ShareOrderButton";
 import { CopyCustomerOrderLinkButton } from "@/components/orders/CopyCustomerOrderLinkButton";
 import { ordersListHref } from "@/pages/orders/ordersListNav";
-import { ReorderHandle, ReorderList } from "@/components/reorder/ReorderList";
 import {
   CreditNotesCard,
   REFUND_STATUS,
@@ -74,7 +72,6 @@ export function OrderDetailPage() {
   const { idOrNumber = "" } = useParams<{ idOrNumber: string }>();
   const { data: order, isLoading, isError } = useAdminOrder(idOrNumber);
   const update = useUpdateOrder();
-  const reorderItems = useReorderOrderItems();
   const canUpdate = useStaffPermission("orders.update");
   const canReadInvoices = useStaffPermission("invoices.read");
   const canReadChallans = useStaffPermission("challans.read");
@@ -93,11 +90,6 @@ export function OrderDetailPage() {
   useEffect(() => {
     if (order) setAdminNotes(order.adminNotes ?? "");
   }, [order?.adminNotes]);
-
-  const [itemOrderIds, setItemOrderIds] = useState<string[] | null>(null);
-  useEffect(() => {
-    setItemOrderIds(null);
-  }, [order?.id]);
 
   const [addMethod, setAddMethod] = useState<OfflinePaymentMethod>("cash");
   const [addReceivedBy, setAddReceivedBy] = useState<string | null>(() => lastBooksPayerId());
@@ -170,15 +162,7 @@ export function OrderDetailPage() {
     );
 
   const isDelivery = order.fulfillment === "DELIVERY";
-  const listedItems = (() => {
-    const byId = new Map(order.items.map((it) => [it.id, it]));
-    const ids = itemOrderIds ?? order.items.map((it) => it.id);
-    return ids
-      .map((id) => byId.get(id))
-      .filter((it): it is NonNullable<typeof it> => Boolean(it))
-      .filter((it) => !isZeroExtraCharge(it));
-  })();
-  const canReorderItems = canUpdate && !scheduleLocked && listedItems.length > 1;
+  const listedItems = order.items.filter((it) => !isZeroExtraCharge(it));
   const activeCredits = (order.creditNotes ?? []).filter((n) => !n.voidedAt);
   return (
     <div>
@@ -293,20 +277,9 @@ export function OrderDetailPage() {
                   }}
                 />
               )}
-              <ReorderList
-                as="ul"
-                className="divide-y divide-slate-100"
-                items={listedItems}
-                onReorder={(next) => {
-                  const hidden = order.items.filter((it) => isZeroExtraCharge(it));
-                  const itemIds = [...next, ...hidden].map((it) => it.id);
-                  setItemOrderIds(itemIds);
-                  void reorderItems.mutate({ id: order.id, itemIds });
-                }}
-                disabled={!canReorderItems || reorderItems.isPending}
-              >
-                {(it, ctx) => (
-                  <li ref={ctx.setNodeRef} style={ctx.style}>
+              <ul className="divide-y divide-slate-100">
+                {listedItems.map((it) => (
+                  <li key={it.id}>
                     <OrderItemCard
                       item={it}
                       pending={update.isPending}
@@ -316,10 +289,9 @@ export function OrderDetailPage() {
                           : undefined
                       }
                     />
-                    {canReorderItems && <ReorderHandle layout="below" {...ctx.handleProps} />}
                   </li>
-                )}
-              </ReorderList>
+                ))}
+              </ul>
             </>
           )}
         </Card>
