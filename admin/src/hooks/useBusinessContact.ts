@@ -28,3 +28,17 @@ export function useUpdateBusinessContact() {
     },
   });
 }
+
+export type WhatsAppTestResult = {
+  ok: true;
+  to: string[];
+  requestId: string | null;
+  orderNumber: string;
+};
+
+export function useSendWhatsAppTest() {
+  return useMutation({
+    mutationFn: (phone?: string) =>
+      api.post<WhatsAppTestResult>("/admin/business/whatsapp-test", phone ? { phone } : {}),
+  });
+}

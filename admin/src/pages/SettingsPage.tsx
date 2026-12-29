@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { useBooksPrivacy, useUpdateBooksPrivacy } from "@/hooks/useAdminBooks";
 import { useBusinessUpi, useUpdateBusinessUpi } from "@/hooks/useBusinessUpi";
-import { useBusinessContact, useUpdateBusinessContact } from "@/hooks/useBusinessContact";
+import {
+  useBusinessContact,
+  useSendWhatsAppTest,
+  useUpdateBusinessContact,
+} from "@/hooks/useBusinessContact";
 import {
   useBusinessGst,
   useUpdateBusinessGst,
@@ -198,7 +202,64 @@ function ContactSettingsSection() {
           />
         </dl>
       )}
+      {!editing && <WhatsAppTestButton defaultPhone={data?.supportPhone} />}
     </SettingsCard>
+  );
+}
+
+function WhatsAppTestButton({ defaultPhone }: { defaultPhone?: string }) {
+  const send = useSendWhatsAppTest();
+  const [phone, setPhone] = useState(defaultPhone ?? "");
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (defaultPhone && !phone) setPhone(defaultPhone);
+  }, [defaultPhone, phone]);
+
+  const submit = async () => {
+    setNote(null);
+    try {
+      const result = await send.mutateAsync(phone.trim() || undefined);
+      const where = result.to[0] ?? "that number";
+      setNote(
+        `Sent KEY-TEST-000 to ${where}${result.requestId ? ` · MSG91 ${result.requestId}` : ""}. Check WhatsApp.`,
+      );
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not send test");
+    }
+  };
+
+  return (
+    <div className="mt-4 rounded-lg border border-slate-100 bg-slate-50/70 p-4">
+      <p className="text-xs font-medium text-slate-700">Send a test WhatsApp</p>
+      <p className="mt-0.5 text-[11px] text-slate-500">
+        Fires the same order-confirmation template as a real order, with sample order KEY-TEST-000.
+      </p>
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+        <Field label="Phone" className="min-w-0 flex-1">
+          <input
+            type="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="9330048665"
+            className={inputClass}
+          />
+        </Field>
+        <button
+          type="button"
+          disabled={send.isPending}
+          onClick={() => void submit()}
+          className={cn(submitClass, "sm:mb-0.5")}
+        >
+          {send.isPending ? "Sending…" : "Send test WhatsApp"}
+        </button>
+      </div>
+      {note && (
+        <p className={cn("mt-2 text-xs", send.isError ? "text-red-700" : "text-emerald-700")}>
+          {note}
+        </p>
+      )}
+    </div>
   );
 }
 

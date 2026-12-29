@@ -5,6 +5,7 @@ import { HttpError } from "../../utils/httpError.js";
 import { gstinIssue, gstinStateCode, normalizeGstin } from "../../lib/gstin.js";
 import { sanitizeSiteLink } from "../../lib/siteLink.js";
 import { FALLBACK_SELLER_STATE_CODE } from "../orders/order.tax.js";
+import { sendWhatsAppTest, staffWhatsAppFromEnv } from "../../lib/whatsapp.js";
 import { normalizePhone } from "./businessContact.js";
 import {
   getPublicStoreProfile,
@@ -180,6 +181,36 @@ adminBusinessRouter.patch("/contact", async (req, res) => {
     select: contactSelect,
   });
   res.json(updated);
+});
+
+adminBusinessRouter.post("/whatsapp-test", async (req, res) => {
+  const parsed = z.object({ phone: z.string().trim().optional() }).safeParse(req.body ?? {});
+  if (!parsed.success) throw HttpError.badRequest("Invalid phone");
+
+  const settings = await prisma.businessSettings.findFirst({ select: { supportPhone: true } });
+  const fallback = staffWhatsAppFromEnv()[0];
+  const raw = parsed.data.phone || settings?.supportPhone || fallback;
+  if (!raw) {
+    throw HttpError.badRequest(
+      "No number to send to. Add a support phone, or type one on the test button.",
+    );
+  }
+
+  const result = await sendWhatsAppTest(raw);
+  if (!result.ok) {
+    const err =
+      result.skipped
+        ? HttpError.serviceUnavailable(result.reason ?? "WhatsApp is not configured")
+        : HttpError.badGateway(result.reason ?? "MSG91 rejected the test");
+    throw err;
+  }
+
+  res.json({
+    ok: true,
+    to: result.to,
+    requestId: result.requestId ?? null,
+    orderNumber: "KEY-TEST-000",
+  });
 });
 
 adminBusinessRouter.get("/books-privacy", async (_req, res) => {

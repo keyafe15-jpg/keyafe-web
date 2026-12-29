@@ -99,9 +99,15 @@ async function extraStaffPhones(): Promise<string[]> {
   return settings?.supportPhone ? [settings.supportPhone] : [];
 }
 
+function waCtx(order: Pick<OrderForWhatsApp, "id" | "orderNumber">, event: string) {
+  return { event, orderId: order.id, orderNumber: order.orderNumber };
+}
+
 export async function notifyOrderPlacedWhatsApp(order: OrderForWhatsApp) {
+  logger.info(waCtx(order, "order_placed"), "whatsapp notify start");
   await Promise.all([
     sendWhatsAppTemplate({
+      ...waCtx(order, "order_placed_customer"),
       to: customerPhone(order),
       template: env.WHATSAPP_TPL_ORDER_CONFIRM,
       bodyParams: [firstName(order.customerName), order.orderNumber],
@@ -114,10 +120,14 @@ export async function notifyOrderPlacedWhatsApp(order: OrderForWhatsApp) {
 async function sendStaffNewOrderWhatsApp(order: OrderForWhatsApp, extraStaff: string[]) {
   const to = staffWhatsAppRecipients(extraStaff);
   if (to.length === 0) {
-    logger.warn({ orderId: order.id }, "whatsapp staff skipped — no staff number");
+    logger.warn(
+      { ...waCtx(order, "order_placed_staff"), reason: "no_staff_number" },
+      "whatsapp staff skipped — no staff number",
+    );
     return;
   }
   await sendWhatsAppTemplate({
+    ...waCtx(order, "order_placed_staff"),
     to,
     template: env.WHATSAPP_TPL_NEW_ORDER_STAFF,
     bodyParams: [order.orderNumber, staffKitchenBody(order)],
@@ -126,20 +136,25 @@ async function sendStaffNewOrderWhatsApp(order: OrderForWhatsApp, extraStaff: st
 }
 
 export async function sendOrderStatusWhatsApp(
-  _order: OrderForWhatsApp,
+  order: OrderForWhatsApp,
   status: Extract<OrderStatus, "OUT_FOR_DELIVERY" | "DELIVERED">,
 ) {
-  logger.info({ status }, "whatsapp skipped — out-for-delivery and delivered are not sent");
+  logger.info(
+    { ...waCtx(order, "order_status"), status, reason: "status_template_disabled" },
+    "whatsapp skipped — out-for-delivery and delivered are not sent",
+  );
 }
 
 export async function notifyOrderUpdatedWhatsApp(
   order: OrderForWhatsApp,
   extras: { dueLine: string },
 ) {
+  logger.info(waCtx(order, "order_updated"), "whatsapp notify start");
   const whatChanged = waText(
     `${fulfillmentLine(order)}. New total Rs.${rupees(order.total)}. ${extras.dueLine}`,
   );
   await sendWhatsAppTemplate({
+    ...waCtx(order, "order_updated_customer"),
     to: customerPhone(order),
     template: env.WHATSAPP_TPL_ORDER_UPDATED,
     bodyParams: [firstName(order.customerName), order.orderNumber, whatChanged],
@@ -151,19 +166,25 @@ export async function notifyOrderCancelledWhatsApp(
   order: OrderForWhatsApp,
   by: "customer" | "admin",
 ) {
+  logger.info({ ...waCtx(order, "order_cancelled"), by }, "whatsapp notify start");
   const who = by === "customer" ? "Customer" : "Admin";
   const staff = staffWhatsAppRecipients(await extraStaffPhones());
   await Promise.all([
     sendWhatsAppTemplate({
+      ...waCtx(order, "order_cancelled_customer"),
       to: customerPhone(order),
       template: env.WHATSAPP_TPL_CANCELLED,
       bodyParams: [firstName(order.customerName), order.orderNumber],
     }),
     staff.length === 0
       ? Promise.resolve(
-          logger.warn({ orderId: order.id }, "whatsapp staff skipped — no staff number"),
+          logger.warn(
+            { ...waCtx(order, "order_cancelled_staff"), reason: "no_staff_number" },
+            "whatsapp staff skipped — no staff number",
+          ),
         )
       : sendWhatsAppTemplate({
+          ...waCtx(order, "order_cancelled_staff"),
           to: staff,
           template: env.WHATSAPP_TPL_CANCELLED_STAFF,
           bodyParams: [order.orderNumber, who],
