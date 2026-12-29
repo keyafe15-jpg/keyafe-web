@@ -90,10 +90,6 @@ function customerPhone(order: Pick<OrderForWhatsApp, "customerPhone">): string {
   return order.customerPhone;
 }
 
-function customerViewOrderSuffix(order: Pick<OrderForWhatsApp, "id">): string {
-  return `${order.id}/success`;
-}
-
 async function extraStaffPhones(): Promise<string[]> {
   const settings = await prisma.businessSettings.findFirst({ select: { supportPhone: true } });
   return settings?.supportPhone ? [settings.supportPhone] : [];
@@ -111,7 +107,6 @@ export async function notifyOrderPlacedWhatsApp(order: OrderForWhatsApp) {
       to: customerPhone(order),
       template: env.WHATSAPP_TPL_ORDER_CONFIRM,
       bodyParams: [firstName(order.customerName), order.orderNumber],
-      buttonUrlSuffix: customerViewOrderSuffix(order),
     }),
     sendStaffNewOrderWhatsApp(order, await extraStaffPhones()),
   ]);
@@ -131,7 +126,6 @@ async function sendStaffNewOrderWhatsApp(order: OrderForWhatsApp, extraStaff: st
     to,
     template: env.WHATSAPP_TPL_NEW_ORDER_STAFF,
     bodyParams: [order.orderNumber, staffKitchenBody(order)],
-    buttonUrlSuffix: order.orderNumber,
   });
 }
 
@@ -158,7 +152,6 @@ export async function notifyOrderUpdatedWhatsApp(
     to: customerPhone(order),
     template: env.WHATSAPP_TPL_ORDER_UPDATED,
     bodyParams: [firstName(order.customerName), order.orderNumber, whatChanged],
-    buttonUrlSuffix: customerViewOrderSuffix(order),
   });
 }
 
@@ -188,7 +181,6 @@ export async function notifyOrderCancelledWhatsApp(
           to: staff,
           template: env.WHATSAPP_TPL_CANCELLED_STAFF,
           bodyParams: [order.orderNumber, who],
-          buttonUrlSuffix: order.orderNumber,
         }),
   ]);
 }

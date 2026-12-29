@@ -455,6 +455,5 @@ export async function sendWhatsAppTest(to: string): Promise<WhatsAppSendResult> 
     to: dest,
     template: env.WHATSAPP_TPL_ORDER_CONFIRM,
     bodyParams: ["Test", "KEY-TEST-000"],
-    buttonUrlSuffix: "test/success",
   });
 }
