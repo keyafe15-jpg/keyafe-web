@@ -5,7 +5,7 @@ import { HttpError } from "../../utils/httpError.js";
 import { gstinIssue, gstinStateCode, normalizeGstin } from "../../lib/gstin.js";
 import { sanitizeSiteLink } from "../../lib/siteLink.js";
 import { FALLBACK_SELLER_STATE_CODE } from "../orders/order.tax.js";
-import { sendWhatsAppTest, staffWhatsAppFromEnv } from "../../lib/whatsapp.js";
+import { getWhatsAppApiStatus, sendWhatsAppTest, staffWhatsAppFromEnv } from "../../lib/whatsapp.js";
 import { normalizePhone } from "./businessContact.js";
 import {
   getPublicStoreProfile,
@@ -181,6 +181,10 @@ adminBusinessRouter.patch("/contact", async (req, res) => {
     select: contactSelect,
   });
   res.json(updated);
+});
+
+adminBusinessRouter.get("/whatsapp-status", async (_req, res) => {
+  res.json(await getWhatsAppApiStatus());
 });
 
 adminBusinessRouter.post("/whatsapp-test", async (req, res) => {

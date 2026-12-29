@@ -5,6 +5,7 @@ import {
   useBusinessContact,
   useSendWhatsAppTest,
   useUpdateBusinessContact,
+  useWhatsAppApiStatus,
 } from "@/hooks/useBusinessContact";
 import {
   useBusinessGst,
@@ -209,6 +210,7 @@ function ContactSettingsSection() {
 
 function WhatsAppTestButton({ defaultPhone }: { defaultPhone?: string }) {
   const send = useSendWhatsAppTest();
+  const status = useWhatsAppApiStatus();
   const [phone, setPhone] = useState(defaultPhone ?? "");
   const [note, setNote] = useState<string | null>(null);
 
@@ -222,7 +224,7 @@ function WhatsAppTestButton({ defaultPhone }: { defaultPhone?: string }) {
       const result = await send.mutateAsync(phone.trim() || undefined);
       const where = result.to[0] ?? "that number";
       setNote(
-        `Sent a sample text to ${where}${result.requestId ? ` · MSG91 ${result.requestId}` : ""}. Check WhatsApp.`,
+        `MSG91 accepted a confirmation template to ${where}${result.requestId ? ` · ${result.requestId}` : ""}. If nothing arrives, check MSG91 → WhatsApp → Logs.`,
       );
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not send test");
@@ -233,8 +235,19 @@ function WhatsAppTestButton({ defaultPhone }: { defaultPhone?: string }) {
     <div className="mt-4 rounded-lg border border-slate-100 bg-slate-50/70 p-4">
       <p className="text-xs font-medium text-slate-700">Send a test WhatsApp</p>
       <p className="mt-0.5 text-[11px] text-slate-500">
-        Sends a plain text via MSG91’s session API. Works if this number has messaged Keyafe on WhatsApp in the last 24 hours.
+        Sends the order-confirmation template (can start a chat). Use your personal phone, not 917003416278.
       </p>
+      {status.data && (
+        <p className="mt-2 text-[11px] text-slate-600">
+          Server env number: {status.data.envNumber ?? "not set"}. This API key sees:{" "}
+          {status.data.numbersThisKeySees.length > 0
+            ? status.data.numbersThisKeySees.map((n) => n.number).join(", ")
+            : "none"}
+          {status.data.envNumber && !status.data.keySeesEnvNumber
+            ? ". Dashboard Active is not enough — this key does not list that number."
+            : null}
+        </p>
+      )}
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
         <Field label="Phone" className="min-w-0 flex-1">
           <input

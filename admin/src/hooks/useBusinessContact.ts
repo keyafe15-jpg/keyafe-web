@@ -29,6 +29,23 @@ export function useUpdateBusinessContact() {
   });
 }
 
+export type WhatsAppApiStatus = {
+  configured: boolean;
+  hasAuthKey: boolean;
+  usingSeparateWhatsAppAuthKey: boolean;
+  envNumber: string | null;
+  numbersThisKeySees: { number: string; status?: string }[];
+  keySeesEnvNumber: boolean;
+};
+
+export function useWhatsAppApiStatus() {
+  return useQuery<WhatsAppApiStatus>({
+    queryKey: ["admin", "business", "whatsapp-status"],
+    queryFn: () => api.get<WhatsAppApiStatus>("/admin/business/whatsapp-status"),
+    staleTime: 15_000,
+  });
+}
+
 export type WhatsAppTestResult = {
   ok: true;
   to: string[];

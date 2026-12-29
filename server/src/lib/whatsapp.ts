@@ -133,10 +133,23 @@ async function fetchIntegratedNumbers(): Promise<IntegratedWaNumber[]> {
   }
 }
 
+export async function getWhatsAppApiStatus() {
+  const envNumber = env.MSG91_WHATSAPP_NUMBER ? digits(env.MSG91_WHATSAPP_NUMBER) : null;
+  const listed = waAuthKey() ? await fetchIntegratedNumbers() : [];
+  return {
+    configured: isWhatsAppConfigured(),
+    hasAuthKey: Boolean(waAuthKey()),
+    usingSeparateWhatsAppAuthKey: Boolean(env.MSG91_WHATSAPP_AUTH_KEY),
+    envNumber,
+    numbersThisKeySees: listed,
+    keySeesEnvNumber: envNumber ? listed.some((row) => row.number === envNumber) : false,
+  };
+}
+
 async function explainNotIntegrated(tried: string, apiMessage: string): Promise<string> {
   const listed = await fetchIntegratedNumbers();
   if (listed.length === 0) {
-    return `${apiMessage}. The number can look Active in MSG91 → WhatsApp → Number and still fail here: this auth key cannot see it (API returned no integrated number). Create an Authkey whose rule includes WhatsApp (not OTP-only), set MSG91_WHATSAPP_AUTH_KEY to that key, keep MSG91_WHATSAPP_NUMBER=${tried}, and retry.`;
+    return `${apiMessage}. Sending from the MSG91 website uses your login, not the server auth key. This key’s “list numbers” API returned none (integrated_number was empty). In MSG91 → Authkey, open the key stored in MSG91_AUTH_KEY / MSG91_WHATSAPP_AUTH_KEY and confirm its rule allows WhatsApp, IP security is off or this server is whitelisted, then retry.`;
   }
   const same = listed.find((row) => row.number === tried);
   if (same && same.status && same.status.toLowerCase() !== "active") {
@@ -395,11 +408,26 @@ export async function sendWhatsAppText(args: {
   }
 }
 
-/** Sample free-form text via the MSG91 session-text API. */
+/**
+ * Sample order-confirmation template. Templates can start a chat; session
+ * text cannot, so a “success” on sendWhatsAppText often never arrives.
+ */
 export async function sendWhatsAppTest(to: string): Promise<WhatsAppSendResult> {
-  return sendWhatsAppText({
+  const dest = digits(to);
+  const sender = env.MSG91_WHATSAPP_NUMBER ? integratedNumber() : "";
+  if (sender && dest === sender) {
+    return {
+      ok: false,
+      reason: "Don’t send to the business WhatsApp number itself. Use your personal phone.",
+      to: [maskWaPhone(dest)],
+    };
+  }
+  return sendWhatsAppTemplate({
     event: "manual_test",
-    to,
-    text: "Keyafe test: if you can read this, WhatsApp API is working.",
+    orderNumber: "KEY-TEST-000",
+    to: dest,
+    template: env.WHATSAPP_TPL_ORDER_CONFIRM,
+    bodyParams: ["Test", "KEY-TEST-000"],
+    buttonUrlSuffix: "test/success",
   });
 }
