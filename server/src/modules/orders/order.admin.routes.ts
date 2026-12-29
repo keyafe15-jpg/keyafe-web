@@ -165,18 +165,23 @@ export const scheduleQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 
-function addressField(addr: unknown, key: "pincode" | "city"): string | null {
+const ADDRESS_KEYS = ["line1", "line2", "landmark", "area", "city", "pincode"] as const;
+
+function addressField(addr: unknown, key: (typeof ADDRESS_KEYS)[number]): string | null {
   if (!addr || typeof addr !== "object") return null;
   const value = (addr as Record<string, unknown>)[key];
   return typeof value === "string" && value.trim() ? value : null;
 }
 
-function addressPincode(addr: unknown) {
-  return addressField(addr, "pincode");
-}
-
-function addressCity(addr: unknown) {
-  return addressField(addr, "city");
+function compactDeliveryAddress(addr: unknown) {
+  return {
+    line1: addressField(addr, "line1"),
+    line2: addressField(addr, "line2"),
+    landmark: addressField(addr, "landmark"),
+    area: addressField(addr, "area"),
+    city: addressField(addr, "city"),
+    pincode: addressField(addr, "pincode"),
+  };
 }
 
 /**
@@ -355,8 +360,7 @@ adminOrderRouter.get("/", requirePermission("orders.read"), async (req, res) => 
       earliestDelivery: r.items[0]?.deliveryDate ?? null,
       earliestSlotLabel: r.items[0]?.deliverySlotLabel ?? null,
       isPanIndia: r.items.length > 0 && r.items.every((i) => !i.deliveryDate),
-      pincode: addressPincode(r.deliveryAddress),
-      city: addressCity(r.deliveryAddress),
+      ...compactDeliveryAddress(r.deliveryAddress),
       items: r.items,
     })),
     page,
@@ -506,8 +510,7 @@ adminOrderRouter.get("/schedule", requirePermission("orders.read"), async (req, 
           // The whole order's money, not this event's. Never sum it across
           // entries or a two-date order gets counted twice.
           orderTotal: order.total,
-          pincode: addressPincode(order.deliveryAddress),
-          city: addressCity(order.deliveryAddress),
+          ...compactDeliveryAddress(order.deliveryAddress),
         },
         items: lines.map((l) => ({
           id: l.id,

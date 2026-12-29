@@ -59,6 +59,7 @@ import { CustomerDetailsCard } from "@/components/orders/CustomerDetailsCard";
 import { OrderItemCard, SlotSelect, slotLabelFor } from "@/components/orders/OrderItemCard";
 import { ShareOrderButton } from "@/components/orders/ShareOrderButton";
 import { CopyCustomerOrderLinkButton } from "@/components/orders/CopyCustomerOrderLinkButton";
+import { ordersListHref } from "@/pages/orders/ordersListNav";
 import { ReorderHandle, ReorderList } from "@/components/reorder/ReorderList";
 import {
   CreditNotesCard,
@@ -83,6 +84,10 @@ export function OrderDetailPage() {
   const openCreditForm = () => setCreditOpenRequest((n) => n + 1);
   const scheduleLocked = order?.status === "DELIVERED" || order?.status === "CANCELLED";
   const itemsEditLocked = scheduleLocked || order?.paymentStatus === "REFUNDED";
+  const [editingItems, setEditingItems] = useState(false);
+  useEffect(() => {
+    setEditingItems(false);
+  }, [order?.id]);
 
   const [adminNotes, setAdminNotes] = useState("");
   useEffect(() => {
@@ -158,7 +163,7 @@ export function OrderDetailPage() {
     return (
       <div className="p-8 text-center text-sm text-slate-500">
         Order not found.{" "}
-        <Link to="/orders" className="text-brand-500 hover:underline">
+        <Link to={ordersListHref()} className="text-brand-500 hover:underline">
           Back to orders
         </Link>
       </div>
@@ -178,7 +183,7 @@ export function OrderDetailPage() {
   return (
     <div>
       <Link
-        to="/orders"
+        to={ordersListHref()}
         className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-brand-500"
       >
         <ArrowLeft className="h-3 w-3" /> All orders
@@ -227,31 +232,49 @@ export function OrderDetailPage() {
       </div>
 
       <div className="mt-6 space-y-3">
+        <CustomerDetailsCard
+          order={order}
+          canEdit={canUpdate && order.status !== "CANCELLED" && order.paymentStatus !== "REFUNDED"}
+        />
+
         <Card title="Items">
           {canUpdate && (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <p className="text-[11px] text-slate-500">
                 {itemsEditLocked
                   ? "Items locked on delivered, cancelled, or refunded orders. You can still give a discount or refund below."
-                  : `Tap an item to change size, qty, or extras.${
-                      order.invoiceNumber
-                        ? " Invoice already issued — download it again after you save."
-                        : ""
-                    }`}
+                  : editingItems
+                    ? `Change size, qty, or extras.${
+                        order.invoiceNumber
+                          ? " Invoice already issued — download it again after you save."
+                          : ""
+                      }`
+                    : "Tap Edit items to change cakes, qty, or extras."}
               </p>
-              {canAdjust && canAddCreditNote(order) && (
-                <button
-                  type="button"
-                  onClick={openCreditForm}
-                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  Give discount or refund
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {canAdjust && canAddCreditNote(order) && (
+                  <button
+                    type="button"
+                    onClick={openCreditForm}
+                    className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  >
+                    Give discount or refund
+                  </button>
+                )}
+                {!itemsEditLocked && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingItems((open) => !open)}
+                    className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  >
+                    {editingItems ? "Cancel" : "Edit items"}
+                  </button>
+                )}
+              </div>
             </div>
           )}
-          {canUpdate && !itemsEditLocked ? (
-            <OrderItemsEditPanel order={order} />
+          {canUpdate && !itemsEditLocked && editingItems ? (
+            <OrderItemsEditPanel order={order} onSaved={() => setEditingItems(false)} />
           ) : (
             <>
               {canUpdate && order.items.length > 1 && !scheduleLocked && (
@@ -300,11 +323,6 @@ export function OrderDetailPage() {
             </>
           )}
         </Card>
-
-        <CustomerDetailsCard
-          order={order}
-          canEdit={canUpdate && order.status !== "CANCELLED" && order.paymentStatus !== "REFUNDED"}
-        />
 
         <Card
           title="Payment"
@@ -1099,7 +1117,7 @@ function DeleteOrderCard({ order }: { order: AdminOrder }) {
     setError(null);
     try {
       await remove.mutateAsync({ id: order.id, confirmOrderNumber: typed.trim() });
-      navigate("/orders", { replace: true });
+      navigate(ordersListHref(), { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete the order");
     }

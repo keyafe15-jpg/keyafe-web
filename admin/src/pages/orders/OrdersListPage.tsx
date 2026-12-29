@@ -1,13 +1,11 @@
-import { useState } from "react";
 import { OrdersBoardView } from "@/pages/orders/OrdersBoardView";
 import { OrdersAllView } from "@/pages/orders/OrdersAllView";
 import { OrdersPanIndiaView } from "@/pages/orders/OrdersPanIndiaView";
 import { OrdersScheduleView } from "@/pages/orders/OrdersScheduleView";
+import { useOrdersListNav, type OrdersPageTab } from "@/pages/orders/ordersListNav";
 import { cn } from "@/lib/cn";
 
-type PageTab = "kitchen" | "schedule" | "pan-india" | "all";
-
-const PAGE_TABS: { key: PageTab; label: string }[] = [
+const PAGE_TABS: { key: OrdersPageTab; label: string }[] = [
   { key: "kitchen", label: "Kitchen" },
   { key: "schedule", label: "Schedule" },
   { key: "pan-india", label: "Pan-India" },
@@ -15,7 +13,7 @@ const PAGE_TABS: { key: PageTab; label: string }[] = [
 ];
 
 export function OrdersListPage() {
-  const [pageTab, setPageTab] = useState<PageTab>("kitchen");
+  const { tab: pageTab, setTab } = useOrdersListNav();
 
   return (
     <div>
@@ -38,7 +36,7 @@ export function OrdersListPage() {
             <button
               key={t.key}
               type="button"
-              onClick={() => setPageTab(t.key)}
+              onClick={() => setTab(t.key)}
               className={cn(
                 "shrink-0 rounded-md px-3 py-2 text-sm font-medium whitespace-nowrap transition sm:px-4",
                 pageTab === t.key

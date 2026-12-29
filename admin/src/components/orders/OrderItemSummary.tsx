@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { lineDisplayNotes } from "@keyafe/shared/lineExtras";
+import { KitchenQty } from "@/components/orders/KitchenQty";
 import { RefImageStrip } from "@/components/orders/RefImageStrip";
 import { cn } from "@/lib/cn";
 
@@ -49,7 +50,7 @@ export function OrderItemExtras({
   return (
     <div className={cn("space-y-1.5", className)}>
       {message && (
-        <p className="rounded-md bg-amber-50 px-2 py-1.5 text-xs font-medium leading-snug break-words text-amber-950">
+        <p className="rounded-md bg-amber-50 px-2 py-1.5 text-xs leading-snug font-medium break-words text-amber-950">
           Write: “{message}”
         </p>
       )}
@@ -60,14 +61,12 @@ export function OrderItemExtras({
       )}
       {items.map((item) => {
         const urgent = isUrgentGroup(item.group);
-        const label = isAddonOnlyGroup(item.group)
-          ? item.names
-          : `${item.group}: ${item.names}`;
+        const label = isAddonOnlyGroup(item.group) ? item.names : `${item.group}: ${item.names}`;
         return (
           <p
             key={`${item.group}:${item.names}`}
             className={cn(
-              "rounded-md px-2 py-1.5 text-xs font-medium leading-snug break-words",
+              "rounded-md px-2 py-1.5 text-xs leading-snug font-medium break-words",
               urgent ? "bg-amber-50 text-amber-950" : "bg-brand-50 text-brand-950",
             )}
           >
@@ -128,14 +127,14 @@ export function OrderItemSummary({
   const titleClass = "min-w-0 flex-1 text-left";
   const titleBody = (
     <>
-      <p className="text-sm font-medium leading-snug break-words text-slate-900">
+      <p className="text-sm leading-snug font-medium break-words text-slate-900">
         {item.name}
         {index != null && (
           <span className="ml-1.5 text-[11px] font-normal text-slate-400">#{index + 1}</span>
         )}
       </p>
       {sizeLine && (
-        <p className="mt-1 text-[12px] font-medium leading-snug break-words text-slate-800">
+        <p className="mt-1 text-[12px] leading-snug font-medium break-words text-slate-800">
           {sizeLine}
         </p>
       )}
@@ -143,7 +142,7 @@ export function OrderItemSummary({
         <p className="mt-0.5 text-[12px] leading-snug break-words text-slate-500">{quietLine}</p>
       )}
       {item.description && (
-        <p className="mt-0.5 text-[12px] leading-snug whitespace-pre-line break-words text-slate-600">
+        <p className="mt-0.5 text-[12px] leading-snug break-words whitespace-pre-line text-slate-600">
           {item.description}
         </p>
       )}
@@ -153,19 +152,15 @@ export function OrderItemSummary({
   return (
     <div className={cn("min-w-0", className)}>
       <div className="flex items-start gap-2.5">
+        <KitchenQty qty={qty} className="pt-1" />
         <div className="flex w-16 shrink-0 flex-col items-center gap-1">
-          <div className="relative">
-            <RefImageStrip urls={urls} alt={item.name} size="h-12 w-12" />
-            <span className="absolute -right-1 -bottom-1 rounded-md bg-slate-900 px-1 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
-              ×{qty}
-            </span>
-          </div>
+          <RefImageStrip urls={urls} alt={item.name} size="h-12 w-12" />
           <div className="w-full text-center">
-            <p className="text-sm font-semibold leading-tight tabular-nums text-slate-900">
+            <p className="text-sm leading-tight font-semibold text-slate-900 tabular-nums">
               {unit > 0 || total > 0 ? `₹${total.toFixed(total % 1 ? 2 : 0)}` : "—"}
             </p>
             {unit > 0 && qty > 1 && (
-              <p className="text-[10px] leading-tight tabular-nums text-slate-400">
+              <p className="text-[10px] leading-tight text-slate-400 tabular-nums">
                 ₹{unit.toFixed(0)} each
               </p>
             )}

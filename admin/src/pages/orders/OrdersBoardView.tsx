@@ -1,6 +1,10 @@
 import { useMemo, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { useAdminOrders, type AdminOrderListItem } from "@/hooks/useAdminOrders";
 import { OrderBoardCard } from "@/pages/orders/OrderBoardCard";
+import { KitchenQty } from "@/components/orders/KitchenQty";
+import { summarizeKitchenItems } from "@/pages/orders/kitchenSummary";
+import { useOrdersListNav } from "@/pages/orders/ordersListNav";
 import { deliveryIso } from "@/pages/orders/order-ui";
 import { useListSearch } from "@/store/listSearch";
 import { slotRank } from "@/content/slots";
@@ -57,7 +61,7 @@ function BoardSection({
 
 function OrderGrid({ orders }: { orders: AdminOrderListItem[] }) {
   return (
-    <div className="grid gap-2 min-[360px]:grid-cols-2 sm:gap-4 xl:grid-cols-3">
+    <div className="grid gap-3 lg:grid-cols-2">
       {orders.map((o) => (
         <OrderBoardCard key={o.id} order={o} />
       ))}
@@ -70,7 +74,7 @@ export function OrdersBoardView() {
   const searching = search.trim().length > 0;
   const today = deliveryIso(0);
   const tomorrow = deliveryIso(1);
-  const [day, setDay] = useState<"today" | "tomorrow">("today");
+  const { day, setDay } = useOrdersListNav();
 
   const searchQuery = useAdminOrders({
     search: search || null,
@@ -202,11 +206,13 @@ function DayBoard({
 
   const toMake = orders.filter((o) => !isReady(o));
   const ready = orders.filter(isReady);
+  const bakeList = summarizeKitchenItems(toMake);
 
   return (
     <>
       <section className="mb-8">
         <SectionHeading title="To make" count={toMake.length} hint={toMakeHint} />
+        {bakeList.length > 0 && <KitchenToMakeSummary lines={bakeList} />}
         {toMake.length > 0 ? (
           <OrderGrid orders={toMake} />
         ) : (
@@ -228,6 +234,63 @@ function DayBoard({
         </section>
       )}
     </>
+  );
+}
+
+function KitchenToMakeSummary({ lines }: { lines: ReturnType<typeof summarizeKitchenItems> }) {
+  const [open, setOpen] = useState(false);
+  const totalQty = lines.reduce((sum, line) => sum + line.qty, 0);
+  const kinds = lines.length;
+  const top = lines[0];
+  const topSpecs = top ? [top.sizeLabel, top.flavourName].filter(Boolean).join(" · ") : "";
+
+  return (
+    <div className="mb-4 overflow-hidden rounded-card border border-slate-200 bg-slate-50/70">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
+      >
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold text-slate-900">
+            To bake · {totalQty} pc{totalQty === 1 ? "" : "s"}
+            <span className="font-medium text-slate-500">
+              {" "}
+              · {kinds} kind{kinds === 1 ? "" : "s"}
+            </span>
+          </p>
+          {!open && top && (
+            <p className="mt-0.5 truncate text-xs text-slate-500">
+              {top.qty}× {top.productName}
+              {topSpecs ? ` · ${topSpecs}` : ""}
+            </p>
+          )}
+        </div>
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 shrink-0 text-slate-400 transition-transform",
+            open && "rotate-180",
+          )}
+        />
+      </button>
+      {open && (
+        <ul className="space-y-1 border-t border-slate-200/80 px-3 py-2">
+          {lines.map((line) => {
+            const specs = [line.sizeLabel, line.flavourName].filter(Boolean).join(" · ");
+            return (
+              <li key={line.key} className="flex items-start gap-2">
+                <KitchenQty qty={line.qty} className="pt-px" />
+                <p className="min-w-0 text-sm leading-snug font-medium text-slate-900">
+                  {line.productName}
+                  {specs ? <span className="font-normal text-slate-500"> · {specs}</span> : null}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 

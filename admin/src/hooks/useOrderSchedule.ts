@@ -39,6 +39,10 @@ export interface ScheduleOrder {
   orderTotal: string;
   pincode: string | null;
   city: string | null;
+  line1?: string | null;
+  line2?: string | null;
+  landmark?: string | null;
+  area?: string | null;
 }
 
 /**

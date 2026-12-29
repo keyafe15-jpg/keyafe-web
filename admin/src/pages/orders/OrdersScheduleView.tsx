@@ -1,23 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  ArrowDownNarrowWide,
-  ArrowUpNarrowWide,
-  Building2,
-  ImageOff,
-  Phone,
-  Store,
-  Truck,
-} from "lucide-react";
+import { ArrowDownNarrowWide, ArrowUpNarrowWide, Store, Truck } from "lucide-react";
 import { useOrderSchedule, type ScheduleEntry } from "@/hooks/useOrderSchedule";
 import type { OrderStatus } from "@/hooks/useAdminOrders";
 import { slotRank } from "@/content/slots";
-import { StatusPill, SourceBadge, SurpriseGiftBadge } from "@/pages/orders/order-ui";
+import { StatusPill, SurpriseGiftBadge } from "@/pages/orders/order-ui";
 import { PaginationControls } from "@/components/ClientPagination";
-import { OrderCompactRow } from "@/pages/orders/OrderCompactRow";
+import { BoardItemList, BoardMeta } from "@/pages/orders/OrderBoardBits";
 import { useListSearch } from "@/store/listSearch";
-import { LineExtras } from "@/components/orders/LineExtras";
-import { isZeroExtraCharge } from "@/lib/extraCharge";
 
 const PAGE_SIZE = 25;
 const EXCLUDE: OrderStatus[] = ["CANCELLED", "DELIVERED"];
@@ -67,101 +57,42 @@ function dayHeading(date: string): string {
 function ScheduleCard({ entry }: { entry: ScheduleEntry }) {
   const order = entry.order;
   if (!order) return null;
-  const isDelivery = order.fulfillment === "DELIVERY";
-  const destination = [order.city, order.pincode].filter(Boolean).join(" · ");
+
+  const place = order.fulfillment === "PICKUP" ? "Pickup" : (order.city ?? order.area ?? null);
 
   return (
-    <>
-      <OrderCompactRow
-        className="md:hidden"
-        orderNumber={order.orderNumber}
-        status={order.status}
-        fulfillment={order.fulfillment}
-        heading={entry.deliverySlotLabel ?? "Slot not set"}
-        items={entry.items}
-        customer={order.customerCompanyName ?? order.customerName}
-        place={isDelivery ? (order.city ?? undefined) : "Pickup"}
-        phone={order.customerPhone}
-        isSurpriseGift={order.isSurpriseGift}
-      />
+    <article className="hover:border-brand-200 relative flex flex-col rounded-card border border-slate-200 bg-white transition">
       <Link
         to={`/orders/${order.orderNumber}`}
-        className="hover:border-brand-300 hidden flex-col rounded-card border border-slate-200 bg-white p-4 transition hover:shadow-sm md:flex"
-      >
-        <header className="mb-3 flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-semibold text-slate-900">
-                {order.orderNumber}
-              </span>
-              <StatusPill status={order.status} />
-              {order.isSurpriseGift && <SurpriseGiftBadge compact />}
-            </div>
-            <p className="mt-1 text-sm font-semibold text-slate-900">
+        className="absolute inset-0 z-0 rounded-[inherit]"
+        aria-label={`Open ${order.orderNumber}`}
+      />
+      <div className="flex flex-1 flex-col gap-1.5 p-3">
+        <header>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {order.fulfillment === "DELIVERY" ? (
+              <Truck className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+            ) : (
+              <Store className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+            )}
+            <p className="text-xs font-semibold text-slate-900">
               {entry.deliverySlotLabel ?? "Slot not set"}
             </p>
+            <StatusPill status={order.status} />
+            {order.isSurpriseGift && <SurpriseGiftBadge compact />}
           </div>
-          <SourceBadge source={order.source} />
+          <p className="mt-0.5 font-mono text-[11px] text-slate-500">{order.orderNumber}</p>
         </header>
 
-        <ul className="flex-1 space-y-2.5 border-t border-slate-100 pt-3">
-          {entry.items.filter((item) => !isZeroExtraCharge(item)).map((item) => {
-            const imageUrl = item.productImage ?? item.referenceImageUrl;
-            return (
-              <li key={item.id} className="flex gap-3 text-sm">
-                {imageUrl ? (
-                  <img
-                    src={imageUrl}
-                    alt=""
-                    className="h-10 w-10 shrink-0 rounded-md object-cover"
-                  />
-                ) : (
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-slate-100">
-                    <ImageOff className="h-4 w-4 text-slate-300" />
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <p className="truncate font-medium text-slate-900">
-                    {item.qty} × {item.productName}
-                  </p>
-                  <p className="truncate text-xs text-slate-500">
-                    {[item.sizeLabel, item.flavourName].filter(Boolean).join(" · ")}
-                  </p>
-                  {item.description && (
-                    <p className="mt-0.5 text-xs whitespace-pre-line text-slate-600">
-                      {item.description}
-                    </p>
-                  )}
-                  <LineExtras
-                    className="mt-0.5"
-                    compact
-                    instructions={item.instructions}
-                    messageOnCake={item.messageOnCake}
-                  />
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <BoardMeta
+          name={order.customerCompanyName ?? order.customerName}
+          phone={order.customerPhone}
+          place={place}
+        />
 
-        <footer className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
-          <div className="flex min-w-0 items-center gap-1 truncate">
-            {order.customerCompanyName ? (
-              <Building2 className="h-3 w-3 shrink-0" />
-            ) : (
-              <Phone className="h-3 w-3 shrink-0" />
-            )}
-            <span className="truncate">{order.customerCompanyName ?? order.customerName}</span>
-            <span className="text-slate-300">·</span>
-            <span className="shrink-0">{order.customerPhone}</span>
-          </div>
-          <span className="flex shrink-0 items-center gap-1">
-            {isDelivery ? <Truck className="h-3 w-3" /> : <Store className="h-3 w-3" />}
-            {isDelivery ? destination || "Delivery" : "Pickup"}
-          </span>
-        </footer>
-      </Link>
-    </>
+        <BoardItemList items={entry.items} />
+      </div>
+    </article>
   );
 }
 
@@ -328,7 +259,7 @@ export function OrdersScheduleView() {
                 {day.entries.length === 1 ? "y" : "ies"}
               </span>
             </div>
-            <div className="grid gap-2 min-[360px]:grid-cols-2 md:gap-4 xl:grid-cols-3">
+            <div className="grid gap-3 lg:grid-cols-2">
               {day.entries.map((entry) => (
                 <ScheduleCard key={entry.key} entry={entry} />
               ))}

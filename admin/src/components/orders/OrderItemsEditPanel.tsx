@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
-import {
-  useEditOrderItems,
-  useUpdateOrder,
-  type AdminOrder,
-} from "@/hooks/useAdminOrders";
+import { useEditOrderItems, useUpdateOrder, type AdminOrder } from "@/hooks/useAdminOrders";
 import { useAdminAddons } from "@/hooks/useAddons";
 import { useFlavours } from "@/hooks/useFlavours";
 import { useAllAdminProducts } from "@/hooks/useAdminProducts";
@@ -25,7 +21,13 @@ import { OrderItemScheduleFooter } from "@/components/orders/OrderItemCard";
 import { cn } from "@/lib/cn";
 import { isExtraChargeItem, isZeroExtraCharge } from "@/lib/extraCharge";
 
-export function OrderItemsEditPanel({ order }: { order: AdminOrder }) {
+export function OrderItemsEditPanel({
+  order,
+  onSaved,
+}: {
+  order: AdminOrder;
+  onSaved?: () => void;
+}) {
   const editItems = useEditOrderItems();
   const update = useUpdateOrder();
   const { data: products = [] } = useAllAdminProducts();
@@ -74,7 +76,12 @@ export function OrderItemsEditPanel({ order }: { order: AdminOrder }) {
 
   useEffect(() => {
     if (rematchedFor.current === order.id) return;
-    if (addons.length === 0 && toppings.length === 0 && flavours.length === 0 && products.length === 0) {
+    if (
+      addons.length === 0 &&
+      toppings.length === 0 &&
+      flavours.length === 0 &&
+      products.length === 0
+    ) {
       return;
     }
     rematchedFor.current = order.id;
@@ -101,10 +108,7 @@ export function OrderItemsEditPanel({ order }: { order: AdminOrder }) {
   };
 
   const addItem = (kind: "CUSTOM" | "CATALOG") => {
-    setItems((prev) => [
-      newOrderItem(kind),
-      ...prev.map((it) => ({ ...it, expanded: false })),
-    ]);
+    setItems((prev) => [newOrderItem(kind), ...prev.map((it) => ({ ...it, expanded: false }))]);
   };
 
   const addExtraCharge = () => {
@@ -115,7 +119,10 @@ export function OrderItemsEditPanel({ order }: { order: AdminOrder }) {
     () =>
       items
         .filter((it) => !isZeroExtraCharge(it))
-        .reduce((sum, it) => sum + Math.max(0, Number(it.unitPrice) || 0) * (Number(it.qty) || 1), 0),
+        .reduce(
+          (sum, it) => sum + Math.max(0, Number(it.unitPrice) || 0) * (Number(it.qty) || 1),
+          0,
+        ),
     [items],
   );
   const discount = Math.min(Number(order.discount) || 0, itemsSubtotal);
@@ -189,6 +196,7 @@ export function OrderItemsEditPanel({ order }: { order: AdminOrder }) {
             .join(" "),
         );
       }
+      onSaved?.();
     } catch (err) {
       setUploading(false);
       setError(err instanceof Error ? err.message : "Failed to save items");
@@ -208,7 +216,7 @@ export function OrderItemsEditPanel({ order }: { order: AdminOrder }) {
           <button
             type="button"
             onClick={addExtraCharge}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-brand-300"
+            className="hover:border-brand-300 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
           >
             <Plus className="h-3.5 w-3.5" /> Extra charge
           </button>
@@ -221,9 +229,7 @@ export function OrderItemsEditPanel({ order }: { order: AdminOrder }) {
             <OrderItemScheduleFooter
               item={saved}
               pending={update.isPending}
-              onSaveSchedule={(payload) =>
-                update.mutateAsync({ id: order.id, items: [payload] })
-              }
+              onSaveSchedule={(payload) => update.mutateAsync({ id: order.id, items: [payload] })}
               showEditButton={false}
               editorOpen={draft.expanded}
             />
@@ -299,7 +305,7 @@ export function OrderItemsEditPanel({ order }: { order: AdminOrder }) {
               value={collectedNow}
               onChange={(e) => setCollectedNow(e.target.value.replace(/[^0-9.]/g, ""))}
               placeholder={`Up to ${extraDue.toFixed(0)}`}
-              className={cn(inputClass, "mt-1 min-w-0 w-full max-w-[9rem]")}
+              className={cn(inputClass, "mt-1 w-full max-w-[9rem] min-w-0")}
             />
             {collect > 0 && (
               <p className="mt-1 text-[11px] text-slate-500">
@@ -310,9 +316,7 @@ export function OrderItemsEditPanel({ order }: { order: AdminOrder }) {
         )}
       </div>
 
-      {error && (
-        <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>
-      )}
+      {error && <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
 
       <div className="mt-3 flex flex-wrap gap-2">
         <button

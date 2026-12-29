@@ -41,6 +41,10 @@ export interface AdminOrderListItem {
   isPanIndia?: boolean;
   pincode?: string | null;
   city?: string | null;
+  line1?: string | null;
+  line2?: string | null;
+  landmark?: string | null;
+  area?: string | null;
   items: {
     id: string;
     productName: string;
@@ -188,12 +192,7 @@ export interface AdminGatewayRefund {
 
 export type CreditNoteKind = "DISCOUNT" | "REFUND";
 export type CreditNoteReason =
-  | "QUALITY"
-  | "DAMAGED"
-  | "LATE_DELIVERY"
-  | "WRONG_ITEM"
-  | "GOODWILL"
-  | "OTHER";
+  "QUALITY" | "DAMAGED" | "LATE_DELIVERY" | "WRONG_ITEM" | "GOODWILL" | "OTHER";
 
 export interface AdminCreditNote {
   id: string;
@@ -655,9 +654,7 @@ export function useDownloadGstExport() {
       const { blob, filename, headers } = await api.getBlob(
         `/admin/orders/gst-export?${params.toString()}`,
       );
-      const name =
-        filename ??
-        `gst-register.${input.format === "pdf" ? "pdf" : "xlsx"}`;
+      const name = filename ?? `gst-register.${input.format === "pdf" ? "pdf" : "xlsx"}`;
 
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -691,11 +688,7 @@ function triggerBrowserDownload(blob: Blob, name: string) {
 /** Full orders backup for disaster recovery — XLSX (2 sheets) or denormalized CSV. */
 export function useDownloadOrdersBackup() {
   return useMutation({
-    mutationFn: async (input: {
-      format: "xlsx" | "csv";
-      from?: string;
-      to?: string;
-    }) => {
+    mutationFn: async (input: { format: "xlsx" | "csv"; from?: string; to?: string }) => {
       const params = new URLSearchParams({ format: input.format });
       if (input.from) params.set("from", input.from);
       if (input.to) params.set("to", input.to);
