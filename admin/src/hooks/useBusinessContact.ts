@@ -33,7 +33,6 @@ export type WhatsAppTestResult = {
   ok: true;
   to: string[];
   requestId: string | null;
-  orderNumber: string;
 };
 
 export function useSendWhatsAppTest() {

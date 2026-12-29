@@ -1,8 +1,12 @@
 import { env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 
-const MSG91_WA_BULK_URL =
-  "https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/";
+const MSG91_WA_BASE = "https://control.msg91.com/api/v5/whatsapp";
+/** Session text — https://docs.msg91.com/whatsapp/send-message-in-text */
+const MSG91_WA_TEXT_URL = `${MSG91_WA_BASE}/whatsapp-outbound-message/`;
+/** Approved templates — https://docs.msg91.com/whatsapp/template-bulk */
+const MSG91_WA_BULK_URL = `${MSG91_WA_BASE}/whatsapp-outbound-message/bulk/`;
+const MSG91_WA_NUMBERS_URL = `${MSG91_WA_BASE}/whatsapp-activation/`;
 
 function digits(phone: string): string {
   const raw = phone.replace(/\D/g, "");
@@ -57,8 +61,12 @@ function summarizeMsg91(rawText: string): {
   };
 }
 
+function waAuthKey(): string | undefined {
+  return env.MSG91_WHATSAPP_AUTH_KEY || env.MSG91_AUTH_KEY;
+}
+
 export function isWhatsAppConfigured(): boolean {
-  return Boolean(env.MSG91_AUTH_KEY && env.MSG91_WHATSAPP_NUMBER);
+  return Boolean(waAuthKey() && env.MSG91_WHATSAPP_NUMBER);
 }
 
 /** Recipients from env (comma-separated). Empty until WhatsApp is wired. */
@@ -86,6 +94,56 @@ export function staffWhatsAppRecipients(extraPhones: string[] = []): string[] {
 
 function integratedNumber(): string {
   return env.MSG91_WHATSAPP_NUMBER!.replace(/\D/g, "");
+}
+
+function msg91Headers(): Record<string, string> {
+  return {
+    accept: "application/json",
+    "Content-Type": "application/json",
+    authkey: waAuthKey()!,
+  };
+}
+
+type IntegratedWaNumber = { number: string; status?: string };
+
+async function fetchIntegratedNumbers(): Promise<IntegratedWaNumber[]> {
+  try {
+    const res = await fetch(MSG91_WA_NUMBERS_URL, { headers: msg91Headers() });
+    const raw = await res.text();
+    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    const rows = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed.data)
+        ? parsed.data
+        : [];
+    const listed: IntegratedWaNumber[] = [];
+    for (const row of rows) {
+      const rec = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
+      const number = String(rec.integrated_number ?? rec.number ?? "").replace(/\D/g, "");
+      if (!number) continue;
+      listed.push({
+        number,
+        status: typeof rec.status === "string" ? rec.status : undefined,
+      });
+    }
+    return listed;
+  } catch (err) {
+    logger.warn({ err }, "whatsapp could not list MSG91 integrated numbers");
+    return [];
+  }
+}
+
+async function explainNotIntegrated(tried: string, apiMessage: string): Promise<string> {
+  const listed = await fetchIntegratedNumbers();
+  if (listed.length === 0) {
+    return `${apiMessage}. The number can look Active in MSG91 → WhatsApp → Number and still fail here: this auth key cannot see it (API returned no integrated number). Create an Authkey whose rule includes WhatsApp (not OTP-only), set MSG91_WHATSAPP_AUTH_KEY to that key, keep MSG91_WHATSAPP_NUMBER=${tried}, and retry.`;
+  }
+  const same = listed.find((row) => row.number === tried);
+  if (same && same.status && same.status.toLowerCase() !== "active") {
+    return `${apiMessage}. ${tried} is on the account but status is “${same.status}”. Finish onboarding in MSG91 → WhatsApp → Number.`;
+  }
+  const names = listed.map((row) => `${row.number}${row.status ? ` (${row.status})` : ""}`).join(", ");
+  return `${apiMessage}. MSG91_WHATSAPP_NUMBER is ${tried}, but this auth key’s integrated numbers are: ${names}. Put one of those in MSG91_WHATSAPP_NUMBER.`;
 }
 
 function templateLanguage(template: string): string {
@@ -166,7 +224,8 @@ export async function sendWhatsAppTemplate(args: {
     hasButton: Boolean(args.buttonUrlSuffix),
     hasHeaderImage: Boolean(args.headerImageUrl),
     configured: isWhatsAppConfigured(),
-    hasAuthKey: Boolean(env.MSG91_AUTH_KEY),
+    hasAuthKey: Boolean(waAuthKey()),
+    usingWhatsAppAuthKey: Boolean(env.MSG91_WHATSAPP_AUTH_KEY),
     hasIntegratedNumber: Boolean(env.MSG91_WHATSAPP_NUMBER),
     namespaceSet: Boolean(env.MSG91_WHATSAPP_NAMESPACE),
     integratedNumber: env.MSG91_WHATSAPP_NUMBER ? maskWaPhone(env.MSG91_WHATSAPP_NUMBER) : undefined,
@@ -203,7 +262,7 @@ export async function sendWhatsAppTemplate(args: {
         language: { code: language, policy: "deterministic" },
         ...(env.MSG91_WHATSAPP_NAMESPACE
           ? { namespace: env.MSG91_WHATSAPP_NAMESPACE }
-          : { namespace: null }),
+          : {}),
         to_and_components: [
           {
             to,
@@ -217,10 +276,7 @@ export async function sendWhatsAppTemplate(args: {
   try {
     const res = await fetch(MSG91_WA_BULK_URL, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        authkey: env.MSG91_AUTH_KEY!,
-      },
+      headers: msg91Headers(),
       body: JSON.stringify(body),
     });
     const rawText = await res.text().catch(() => "");
@@ -232,9 +288,13 @@ export async function sendWhatsAppTemplate(args: {
         { ...base, httpStatus: res.status, ...msg91 },
         "whatsapp send failed",
       );
+      const apiMessage = msg91.msg91Message || `MSG91 HTTP ${res.status}`;
+      const reason = /not integrated/i.test(apiMessage)
+        ? await explainNotIntegrated(integratedNumber(), apiMessage)
+        : apiMessage;
       return {
         ok: false,
-        reason: msg91.msg91Message || `MSG91 HTTP ${res.status}`,
+        reason,
         requestId: msg91.requestId,
         detail: msg91.detail,
         to: base.to,
@@ -256,14 +316,90 @@ export async function sendWhatsAppTemplate(args: {
   }
 }
 
-/** Sample confirmation template — same path as a real new order. */
+/**
+ * Free-form text (MSG91 “send message in text”). Only delivers inside the
+ * 24-hour window after the customer last wrote to the business number.
+ * Order alerts still use sendWhatsAppTemplate.
+ */
+export async function sendWhatsAppText(args: {
+  to: string;
+  text: string;
+  event?: string;
+  orderId?: string;
+  orderNumber?: string;
+}): Promise<WhatsAppSendResult> {
+  const to = digits(args.to);
+  const sender = env.MSG91_WHATSAPP_NUMBER ? integratedNumber() : "";
+  const base = {
+    event: args.event,
+    orderId: args.orderId,
+    orderNumber: args.orderNumber,
+    contentType: "text",
+    to: to.length >= 10 ? [maskWaPhone(to)] : [],
+    toCount: to.length >= 10 ? 1 : 0,
+    configured: isWhatsAppConfigured(),
+    hasAuthKey: Boolean(waAuthKey()),
+    usingWhatsAppAuthKey: Boolean(env.MSG91_WHATSAPP_AUTH_KEY),
+    integratedNumber: sender ? maskWaPhone(sender) : undefined,
+  };
+
+  logger.info(base, "whatsapp text send start");
+
+  if (!isWhatsAppConfigured()) {
+    logger.warn({ ...base, reason: "not_configured" }, "whatsapp skipped (not configured)");
+    return {
+      ok: false,
+      skipped: true,
+      reason: "WhatsApp is not configured (MSG91 auth key / MSG91_WHATSAPP_NUMBER).",
+      to: base.to,
+    };
+  }
+  if (to.length < 10) {
+    return { ok: false, skipped: true, reason: "No recipient number.", to: [] };
+  }
+
+  const url = new URL(MSG91_WA_TEXT_URL);
+  url.searchParams.set("integrated_number", sender);
+  url.searchParams.set("recipient_number", to);
+  url.searchParams.set("content_type", "text");
+  url.searchParams.set("text", args.text);
+
+  try {
+    const res = await fetch(url, { method: "POST", headers: msg91Headers() });
+    const rawText = await res.text().catch(() => "");
+    const msg91 = summarizeMsg91(rawText);
+    const failed = !res.ok || msg91.hasError || msg91.msg91Type === "error";
+    if (failed) {
+      logger.error({ ...base, httpStatus: res.status, ...msg91 }, "whatsapp text send failed");
+      const apiMessage = msg91.msg91Message || `MSG91 HTTP ${res.status}`;
+      const reason = /not integrated/i.test(apiMessage)
+        ? await explainNotIntegrated(sender, apiMessage)
+        : apiMessage;
+      return {
+        ok: false,
+        reason,
+        requestId: msg91.requestId,
+        detail: msg91.detail,
+        to: base.to,
+      };
+    }
+    logger.info({ ...base, httpStatus: res.status, ...msg91 }, "whatsapp text sent");
+    return { ok: true, requestId: msg91.requestId, to: base.to };
+  } catch (err) {
+    logger.error({ err, ...base }, "whatsapp text send failed");
+    return {
+      ok: false,
+      reason: err instanceof Error ? err.message : "WhatsApp request failed",
+      to: base.to,
+    };
+  }
+}
+
+/** Sample free-form text via the MSG91 session-text API. */
 export async function sendWhatsAppTest(to: string): Promise<WhatsAppSendResult> {
-  return sendWhatsAppTemplate({
+  return sendWhatsAppText({
     event: "manual_test",
-    orderNumber: "KEY-TEST-000",
     to,
-    template: env.WHATSAPP_TPL_ORDER_CONFIRM,
-    bodyParams: ["Test", "KEY-TEST-000"],
-    buttonUrlSuffix: "test/success",
+    text: "Keyafe test: if you can read this, WhatsApp API is working.",
   });
 }

@@ -222,7 +222,7 @@ function WhatsAppTestButton({ defaultPhone }: { defaultPhone?: string }) {
       const result = await send.mutateAsync(phone.trim() || undefined);
       const where = result.to[0] ?? "that number";
       setNote(
-        `Sent KEY-TEST-000 to ${where}${result.requestId ? ` · MSG91 ${result.requestId}` : ""}. Check WhatsApp.`,
+        `Sent a sample text to ${where}${result.requestId ? ` · MSG91 ${result.requestId}` : ""}. Check WhatsApp.`,
       );
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not send test");
@@ -233,7 +233,7 @@ function WhatsAppTestButton({ defaultPhone }: { defaultPhone?: string }) {
     <div className="mt-4 rounded-lg border border-slate-100 bg-slate-50/70 p-4">
       <p className="text-xs font-medium text-slate-700">Send a test WhatsApp</p>
       <p className="mt-0.5 text-[11px] text-slate-500">
-        Fires the same order-confirmation template as a real order, with sample order KEY-TEST-000.
+        Sends a plain text via MSG91’s session API. Works if this number has messaged Keyafe on WhatsApp in the last 24 hours.
       </p>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
         <Field label="Phone" className="min-w-0 flex-1">

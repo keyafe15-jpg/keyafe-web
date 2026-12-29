@@ -68,6 +68,8 @@ const envSchema = z.object({
   MSG91_AUTH_KEY: z.string().optional(),
   MSG91_SENDER_ID: z.string().optional(),
   MSG91_OTP_TEMPLATE_ID: z.string().optional(),
+  /** Optional WhatsApp-capable authkey. OTP keys are often a different usecase. */
+  MSG91_WHATSAPP_AUTH_KEY: z.string().optional(),
   /** Integrated WhatsApp number in MSG91 (country code + number, no plus). */
   MSG91_WHATSAPP_NUMBER: z.string().optional(),
   MSG91_WHATSAPP_NAMESPACE: z.string().optional(),

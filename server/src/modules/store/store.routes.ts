@@ -209,7 +209,6 @@ adminBusinessRouter.post("/whatsapp-test", async (req, res) => {
     ok: true,
     to: result.to,
     requestId: result.requestId ?? null,
-    orderNumber: "KEY-TEST-000",
   });
 });
 
