@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, ClipboardList } from "lucide-react";
 import { useAdminOrders, type AdminOrderListItem } from "@/hooks/useAdminOrders";
 import { OrderBoardCard } from "@/pages/orders/OrderBoardCard";
 import { KitchenQty } from "@/components/orders/KitchenQty";
@@ -241,31 +241,39 @@ function KitchenToMakeSummary({ lines }: { lines: ReturnType<typeof summarizeKit
   const [open, setOpen] = useState(false);
   const totalQty = lines.reduce((sum, line) => sum + line.qty, 0);
   const kinds = lines.length;
-  const top = lines[0];
-  const topSpecs = top ? [top.sizeLabel, top.flavourName].filter(Boolean).join(" · ") : "";
 
   return (
-    <div className="mb-4 overflow-hidden rounded-card border border-slate-200 bg-slate-50/70">
+    <div className="border-brand-200/80 from-brand-50 mb-4 overflow-hidden rounded-2xl border bg-gradient-to-br via-white to-white shadow-sm">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full items-center gap-2 px-3 py-2.5 text-left"
+        className="flex w-full items-center gap-3 px-3 py-2.5 text-left"
       >
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-500 text-white shadow-sm">
+          <ClipboardList className="h-4 w-4" aria-hidden />
+        </span>
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold text-slate-900">
-            To bake · {totalQty} pc{totalQty === 1 ? "" : "s"}
-            <span className="font-medium text-slate-500">
-              {" "}
-              · {kinds} kind{kinds === 1 ? "" : "s"}
+          <p className="text-sm font-semibold text-slate-900">Summary</p>
+          <p className="text-[11px] text-slate-500">What to bake for these orders</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="rounded-lg bg-white/90 px-2 py-1 text-center ring-1 ring-brand-100">
+            <span className="block text-base leading-none font-bold text-brand-700 tabular-nums">
+              {totalQty}
             </span>
-          </p>
-          {!open && top && (
-            <p className="mt-0.5 truncate text-xs text-slate-500">
-              {top.qty}× {top.productName}
-              {topSpecs ? ` · ${topSpecs}` : ""}
-            </p>
-          )}
+            <span className="text-[9px] font-semibold tracking-wide text-slate-500 uppercase">
+              pcs
+            </span>
+          </span>
+          <span className="rounded-lg bg-white/90 px-2 py-1 text-center ring-1 ring-slate-200">
+            <span className="block text-base leading-none font-bold text-slate-800 tabular-nums">
+              {kinds}
+            </span>
+            <span className="text-[9px] font-semibold tracking-wide text-slate-500 uppercase">
+              kinds
+            </span>
+          </span>
         </div>
         <ChevronDown
           className={cn(
@@ -275,7 +283,7 @@ function KitchenToMakeSummary({ lines }: { lines: ReturnType<typeof summarizeKit
         />
       </button>
       {open && (
-        <ul className="space-y-1 border-t border-slate-200/80 px-3 py-2">
+        <ul className="space-y-1.5 border-t border-brand-100 bg-white/70 px-3 py-2.5">
           {lines.map((line) => {
             const specs = [line.sizeLabel, line.flavourName].filter(Boolean).join(" · ");
             return (
