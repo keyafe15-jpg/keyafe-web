@@ -8,6 +8,7 @@ import { LineExtras } from "@/components/order/LineExtras";
 import { ItemQty } from "@/components/order/ItemQty";
 import { listedItemImages, RefImageStrip } from "@/components/order/RefImageStrip";
 import { customerOrderPayable } from "@/lib/customerTotal";
+import { CopyOrderLinkButton } from "@/components/order/CopyOrderLinkButton";
 
 export function MyOrdersPage() {
   const user = useAuth((s) => s.user);
@@ -74,6 +75,7 @@ export function MyOrdersPage() {
                   >
                     View details
                   </Link>
+                  <CopyOrderLinkButton orderId={order.id} />
                 </div>
               </div>
 
@@ -84,7 +86,9 @@ export function MyOrdersPage() {
 
                     <div className="min-w-0 flex-1">
                       <p className="flex min-w-0 items-center gap-2">
-                        <span className="truncate font-medium text-ink-900">{item.productName}</span>
+                        <span className="truncate font-medium text-ink-900">
+                          {item.productName}
+                        </span>
                         <ItemQty qty={item.qty} />
                       </p>
                       <p className="truncate text-xs text-ink-500">

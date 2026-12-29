@@ -20,6 +20,11 @@ export function orderLinkUrl(token: string): string {
   return `${storefrontOrigin()}/o/${token}`;
 }
 
+/** Customer-facing confirmation page for a placed order. */
+export function storefrontOrderUrl(orderId: string): string {
+  return `${storefrontOrigin()}/order/${orderId}/success`;
+}
+
 /** Customer-facing product page. */
 export function storefrontProductUrl(slug: string): string {
   return `${storefrontOrigin()}/product/${slug}`;

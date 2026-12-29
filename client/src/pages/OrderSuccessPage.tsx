@@ -18,6 +18,7 @@ import { LineExtras } from "@/components/order/LineExtras";
 import { ItemQty } from "@/components/order/ItemQty";
 import { listedItemImages, RefImageStrip } from "@/components/order/RefImageStrip";
 import { customerOrderPayable } from "@/lib/customerTotal";
+import { CopyOrderLinkButton } from "@/components/order/CopyOrderLinkButton";
 
 const PAYMENT_CHECKS = 5;
 const PAYMENT_CHECK_INTERVAL_MS = 3000;
@@ -71,96 +72,62 @@ export function OrderSuccessPage() {
     : order.deliveryPhone?.trim() || order.customerPhone;
 
   return (
-    <section className="mx-auto max-w-3xl px-4 py-12">
-      {awaitingPayment ? (
-        <PaymentPendingCard order={order} check={paymentCheck} />
-      ) : (
-        <div
-          className={`rounded-card border p-6 text-center sm:p-8 ${
-            cancelled ? "border-red-200 bg-red-50/50" : "border-emerald-200 bg-emerald-50/50"
-          }`}
-        >
-          <div
-            className={`mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full text-white ${
-              cancelled ? "bg-red-500" : "bg-emerald-500"
-            }`}
-          >
-            <svg
-              width={28}
-              height={28}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2.5}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              {cancelled ? <path d="M18 6L6 18M6 6l12 12" /> : <path d="M20 6L9 17l-5-5" />}
-            </svg>
-          </div>
-          <h1 className="font-display text-3xl text-ink-900">
-            {cancelled ? "Order cancelled" : "Order confirmed!"}
-          </h1>
-          <p className="mt-1 text-sm text-ink-500">
-            {cancelled
-              ? "This order is no longer being prepared."
-              : `Thanks ${order.customerName.split(" ")[0]} — we've got your order.`}
-          </p>
-          <p
-            className={`mt-3 inline-block rounded-full bg-white px-3 py-1 text-xs font-medium text-ink-700 tabular-nums ring-1 ${
-              cancelled ? "ring-red-200" : "ring-emerald-200"
-            }`}
-          >
+    <section className="mx-auto max-w-3xl px-4 py-8">
+      {awaitingPayment && <PaymentPendingCard order={order} check={paymentCheck} />}
+
+      <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="font-display text-xl text-ink-900 tabular-nums sm:text-2xl">
             {order.orderNumber}
-          </p>
-          {order.isSurpriseGift && (
-            <div className="mt-3 flex justify-center">
-              <SurpriseGiftBadge />
-            </div>
+          </h1>
+          {cancelled && (
+            <p className="mt-0.5 text-sm text-red-700">This order is no longer being prepared.</p>
           )}
         </div>
-      )}
+        <div className="flex flex-wrap items-center gap-3">
+          {order.isSurpriseGift && <SurpriseGiftBadge compact />}
+          <OrderStatusPill status={order.status} />
+          <CopyOrderLinkButton orderId={order.id} />
+        </div>
+      </header>
 
-      <div className="mt-8">
-        <InfoCard title={isDelivery ? "Delivery to" : "Pickup at"}>
-          {isDelivery && order.deliveryAddress ? (
-            <>
-              <address className="text-sm text-ink-700 not-italic">
-                <p className="font-medium">{deliverToName}</p>
-                <p>{order.deliveryAddress.line1}</p>
-                {order.deliveryAddress.line2 && <p>{order.deliveryAddress.line2}</p>}
-                {order.deliveryAddress.landmark && (
-                  <p className="text-ink-500">Near {order.deliveryAddress.landmark}</p>
-                )}
-                <p>
-                  {[order.deliveryAddress.area, order.deliveryAddress.city]
-                    .filter(Boolean)
-                    .join(", ")}{" "}
-                  {order.deliveryAddress.pincode}
-                </p>
-                <p className="mt-2 text-ink-500">{deliverToPhone}</p>
-              </address>
-              {order.deliveryAddress.mapSearchQuery && (
-                <div className="mt-3 rounded-lg border border-brand-500/20 bg-brand-100/40 px-3 py-2">
-                  <p className="text-[10px] font-semibold tracking-wide text-brand-700 uppercase">
-                    Search on Uber / Rapido
-                  </p>
-                  <p className="mt-0.5 text-sm font-medium text-ink-900">
-                    {order.deliveryAddress.mapSearchQuery}
-                  </p>
-                </div>
+      <InfoCard title={isDelivery ? "Delivery to" : "Pickup at"}>
+        {isDelivery && order.deliveryAddress ? (
+          <>
+            <address className="text-sm text-ink-700 not-italic">
+              <p className="font-medium">{deliverToName}</p>
+              <p>{order.deliveryAddress.line1}</p>
+              {order.deliveryAddress.line2 && <p>{order.deliveryAddress.line2}</p>}
+              {order.deliveryAddress.landmark && (
+                <p className="text-ink-500">Near {order.deliveryAddress.landmark}</p>
               )}
-            </>
-          ) : (
-            <div className="text-sm text-ink-700">
-              <p className="font-medium">Keyafe Foods</p>
-              <p className="text-ink-500">Howrah, West Bengal 711202</p>
-              <p className="mt-2 text-ink-500">Under {order.customerName}</p>
-            </div>
-          )}
-        </InfoCard>
-      </div>
+              <p>
+                {[order.deliveryAddress.area, order.deliveryAddress.city]
+                  .filter(Boolean)
+                  .join(", ")}{" "}
+                {order.deliveryAddress.pincode}
+              </p>
+              <p className="mt-2 text-ink-500">{deliverToPhone}</p>
+            </address>
+            {order.deliveryAddress.mapSearchQuery && (
+              <div className="mt-3 rounded-lg border border-brand-500/20 bg-brand-100/40 px-3 py-2">
+                <p className="text-[10px] font-semibold tracking-wide text-brand-700 uppercase">
+                  Search on Uber / Rapido
+                </p>
+                <p className="mt-0.5 text-sm font-medium text-ink-900">
+                  {order.deliveryAddress.mapSearchQuery}
+                </p>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="text-sm text-ink-700">
+            <p className="font-medium">Keyafe Foods</p>
+            <p className="text-ink-500">Howrah, West Bengal 711202</p>
+            <p className="mt-2 text-ink-500">Under {order.customerName}</p>
+          </div>
+        )}
+      </InfoCard>
 
       <div className="mt-6 rounded-card border border-cream-200 bg-white p-5">
         <h2 className="mb-3 font-display text-lg text-ink-900">Your order</h2>
@@ -360,15 +327,12 @@ function PaymentPendingCard({ order, check }: { order: Order; check: PaymentChec
 
   if (check.checking) {
     return (
-      <div className="rounded-card border border-cream-200 bg-cream-50 p-6 text-center sm:p-8">
-        <span className="mx-auto block h-12 w-12 animate-spin rounded-full border-4 border-brand-500/20 border-t-brand-500" />
-        <h1 className="mt-4 font-display text-2xl text-ink-900">Confirming your payment…</h1>
-        <p className="mt-1 text-sm text-ink-500">
-          This usually takes a few seconds. Please don't close this page.
-        </p>
-        <p className="mt-3 inline-block rounded-full bg-white px-3 py-1 text-xs font-medium text-ink-700 tabular-nums ring-1 ring-cream-200">
-          {order.orderNumber}
-        </p>
+      <div className="mb-4 flex items-center gap-3 rounded-card border border-cream-200 bg-cream-50 px-4 py-3">
+        <span className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-brand-500/20 border-t-brand-500" />
+        <div>
+          <p className="text-sm font-medium text-ink-900">Confirming your payment…</p>
+          <p className="text-xs text-ink-500">This usually takes a few seconds.</p>
+        </div>
       </div>
     );
   }
@@ -376,35 +340,27 @@ function PaymentPendingCard({ order, check }: { order: Order; check: PaymentChec
   const busy = redirecting || switchToCod.isPending;
 
   return (
-    <div className="rounded-card border border-amber-200 bg-amber-50/60 p-6 text-center sm:p-8">
-      <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-amber-500 text-2xl font-semibold text-white">
-        !
-      </div>
-      <h1 className="font-display text-2xl text-ink-900 sm:text-3xl">
+    <div className="mb-4 rounded-card border border-amber-200 bg-amber-50/60 px-4 py-3">
+      <p className="text-sm font-medium text-ink-900">
         {check.failed ? "Payment didn't go through" : "Payment not completed yet"}
-      </h1>
-      <p className="mx-auto mt-1 max-w-md text-sm text-ink-500">
+      </p>
+      <p className="mt-0.5 text-xs text-ink-500">
         {check.failed
           ? "The payment was declined or cancelled. You can try again"
           : "We haven't received your payment yet. If money was debited, it'll show up here shortly. Otherwise, try again"}
         {canSwitchToCod ? " or pay when your order arrives." : "."}
       </p>
-      <p className="mt-3 inline-block rounded-full bg-white px-3 py-1 text-xs font-medium text-ink-700 tabular-nums ring-1 ring-amber-200">
-        {order.orderNumber}
-      </p>
 
       {error && (
-        <p className="mx-auto mt-4 max-w-md rounded-md bg-brand-100/60 px-3 py-2 text-xs text-brand-700">
-          {error}
-        </p>
+        <p className="mt-2 rounded-md bg-brand-100/60 px-3 py-2 text-xs text-brand-700">{error}</p>
       )}
 
-      <div className="mt-5 flex flex-col items-center justify-center gap-2 sm:flex-row">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={retry}
           disabled={busy}
-          className="w-full max-w-xs rounded-full bg-brand-500 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+          className="rounded-full bg-brand-500 px-4 py-1.5 text-sm font-medium text-white transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {redirecting ? "Opening payment…" : "Retry payment"}
         </button>
@@ -413,23 +369,43 @@ function PaymentPendingCard({ order, check }: { order: Order; check: PaymentChec
             type="button"
             onClick={payByCash}
             disabled={busy}
-            className="w-full max-w-xs rounded-full border border-ink-700 px-5 py-2.5 text-sm font-medium text-ink-700 transition hover:bg-cream-100 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+            className="rounded-full border border-ink-700 px-4 py-1.5 text-sm font-medium text-ink-700 transition hover:bg-cream-100 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {switchToCod.isPending ? "Switching…" : "Pay on delivery instead"}
           </button>
         )}
+        {!check.failed && (
+          <button
+            type="button"
+            onClick={check.recheck}
+            disabled={busy}
+            className="text-xs text-ink-500 hover:text-brand-700 hover:underline"
+          >
+            I've paid — check again
+          </button>
+        )}
       </div>
-      {!check.failed && (
-        <button
-          type="button"
-          onClick={check.recheck}
-          disabled={busy}
-          className="mt-3 text-xs text-ink-500 hover:text-brand-700 hover:underline"
-        >
-          I've paid — check again
-        </button>
-      )}
     </div>
+  );
+}
+
+function OrderStatusPill({ status }: { status: Order["status"] }) {
+  const map: Record<Order["status"], { label: string; className: string }> = {
+    PENDING: { label: "Pending", className: "bg-cream-100 text-ink-700" },
+    CONFIRMED: { label: "Confirmed", className: "bg-emerald-50 text-emerald-800" },
+    IN_KITCHEN: { label: "In kitchen", className: "bg-amber-50 text-amber-800" },
+    READY: { label: "Ready", className: "bg-emerald-50 text-emerald-800" },
+    OUT_FOR_DELIVERY: { label: "Out for delivery", className: "bg-brand-100 text-brand-700" },
+    DELIVERED: { label: "Delivered", className: "bg-emerald-50 text-emerald-800" },
+    CANCELLED: { label: "Cancelled", className: "bg-red-50 text-red-700" },
+  };
+  const cfg = map[status];
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-[10px] font-semibold tracking-wide uppercase ${cfg.className}`}
+    >
+      {cfg.label}
+    </span>
   );
 }
 

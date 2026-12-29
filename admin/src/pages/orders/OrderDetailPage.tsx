@@ -58,6 +58,7 @@ import { OrderItemsEditPanel } from "@/components/orders/OrderItemsEditPanel";
 import { CustomerDetailsCard } from "@/components/orders/CustomerDetailsCard";
 import { OrderItemCard, SlotSelect, slotLabelFor } from "@/components/orders/OrderItemCard";
 import { ShareOrderButton } from "@/components/orders/ShareOrderButton";
+import { CopyCustomerOrderLinkButton } from "@/components/orders/CopyCustomerOrderLinkButton";
 import { ReorderHandle, ReorderList } from "@/components/reorder/ReorderList";
 import {
   CreditNotesCard,
@@ -65,10 +66,7 @@ import {
   canAddCreditNote,
   creditNoteLabel,
 } from "@/components/orders/CreditNotesCard";
-import {
-  OrderDeliveryCostRow,
-  OrderDiscountReasonRow,
-} from "@/components/orders/OrderBooksFields";
+import { OrderDeliveryCostRow, OrderDiscountReasonRow } from "@/components/orders/OrderBooksFields";
 import { lastBooksPayerId, PaidByField } from "@/pages/expenses/PaidByField";
 
 export function OrderDetailPage() {
@@ -218,6 +216,7 @@ export function OrderDetailPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          <CopyCustomerOrderLinkButton orderId={order.id} />
           <ShareOrderButton order={order} />
           <StatusChanger
             currentStatus={order.status}
@@ -228,419 +227,412 @@ export function OrderDetailPage() {
       </div>
 
       <div className="mt-6 space-y-3">
-          <Card title="Items">
-            {canUpdate && (
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] text-slate-500">
-                  {itemsEditLocked
-                    ? "Items locked on delivered, cancelled, or refunded orders. You can still give a discount or refund below."
-                    : `Tap an item to change size, qty, or extras.${
-                        order.invoiceNumber
-                          ? " Invoice already issued — download it again after you save."
-                          : ""
-                      }`}
-                </p>
-                {canAdjust && canAddCreditNote(order) && (
-                  <button
-                    type="button"
-                    onClick={openCreditForm}
-                    className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                  >
-                    Give discount or refund
-                  </button>
-                )}
-              </div>
-            )}
-            {canUpdate && !itemsEditLocked ? (
-              <OrderItemsEditPanel order={order} />
-            ) : (
-              <>
-            {canUpdate && order.items.length > 1 && !scheduleLocked && (
-              <BulkScheduleBar
-                pending={update.isPending}
-                onApply={async (deliveryDate, slotKey, slotLabel) => {
-                  await update.mutateAsync({
-                    id: order.id,
-                    items: order.items.map((it) => ({
-                      id: it.id,
-                      deliveryDate,
-                      deliverySlotKey: deliveryDate ? slotKey : null,
-                      deliverySlotLabel: deliveryDate ? slotLabel : null,
-                    })),
-                  });
-                }}
-              />
-            )}
-            <ReorderList
-              as="ul"
-              className="divide-y divide-slate-100"
-              items={listedItems}
-              onReorder={(next) => {
-                const hidden = order.items.filter((it) => isZeroExtraCharge(it));
-                const itemIds = [...next, ...hidden].map((it) => it.id);
-                setItemOrderIds(itemIds);
-                void reorderItems.mutate({ id: order.id, itemIds });
-              }}
-              disabled={!canReorderItems || reorderItems.isPending}
-            >
-              {(it, ctx) => (
-                <li ref={ctx.setNodeRef} style={ctx.style}>
-                  <OrderItemCard
-                    item={it}
-                    pending={update.isPending}
-                    onSaveSchedule={
-                      canUpdate && !scheduleLocked
-                        ? (payload) => update.mutateAsync({ id: order.id, items: [payload] })
-                        : undefined
-                    }
-                  />
-                  {canReorderItems && (
-                    <ReorderHandle layout="below" {...ctx.handleProps} />
-                  )}
-                </li>
-              )}
-            </ReorderList>
-              </>
-            )}
-          </Card>
-
-          <CustomerDetailsCard
-            order={order}
-            canEdit={canUpdate && order.status !== "CANCELLED" && order.paymentStatus !== "REFUNDED"}
-          />
-
-          <Card
-            title="Payment"
-            collapsible
-            summary={`${
-              order.paymentMethod === "cashfree"
-                ? "Online (Cashfree)"
-                : orderPaymentLabel(order)
-            } · ${paymentPlanLabel(order)} · ${
-              isAwaitingOnlinePayment(order) ? "Awaiting payment" : order.paymentStatus.toLowerCase()
-            }${order.money.pending > 0 ? ` · ₹${order.money.pending.toFixed(0)} pending` : ""}`}
-          >
-            <p className="text-sm text-slate-900">
-              {order.paymentMethod === "cashfree"
-                ? "Online (Cashfree)"
-                : orderPaymentLabel(order)}{" "}
-              · {paymentPlanLabel(order)}
-            </p>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <PaymentPill status={order.paymentStatus} />
-              {isAwaitingOnlinePayment(order) && <AwaitingPaymentBadge />}
-              <p className="text-[11px] text-slate-500 tabular-nums">
-                ₹{order.money.received.toFixed(0)} received
-                {order.money.pending > 0 && (
-                  <span className="font-medium text-amber-700">
-                    {" "}
-                    · ₹{order.money.pending.toFixed(0)} pending
-                  </span>
-                )}
+        <Card title="Items">
+          {canUpdate && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-500">
+                {itemsEditLocked
+                  ? "Items locked on delivered, cancelled, or refunded orders. You can still give a discount or refund below."
+                  : `Tap an item to change size, qty, or extras.${
+                      order.invoiceNumber
+                        ? " Invoice already issued — download it again after you save."
+                        : ""
+                    }`}
               </p>
-            </div>
-            {(order.paymentMethod === "cashfree" || (order.paymentAttempts?.length ?? 0) > 0) && (
-              <OnlinePaymentPanel order={order} canRefresh={canUpdate} />
-            )}
-            {order.paymentMethod !== "cashfree" && (
-              <div className="mt-3 space-y-2">
-                {(order.payments ?? []).length === 0 ? (
-                  <p className="text-[11px] text-slate-500">No payment lines yet.</p>
-                ) : (
-                  (order.payments ?? []).map((line) => (
-                    <div
-                      key={line.id}
-                      className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50/70 px-2 py-1.5"
-                    >
-                      <span className="text-xs font-medium text-slate-800">
-                        {paymentMethodLabel(line.method)}
-                      </span>
-                      <span className="text-xs tabular-nums text-slate-700">
-                        ₹{Number(line.amount).toFixed(2)}
-                      </span>
-                      {line.receivedBy && (
-                        <span className="text-[11px] text-slate-500">{line.receivedBy.name}</span>
-                      )}
-                      {line.screenshotUrl && (
-                        <a
-                          href={line.screenshotUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="ml-auto"
-                        >
-                          <img
-                            src={line.screenshotUrl}
-                            alt={`${paymentMethodLabel(line.method)} proof`}
-                            className="h-8 w-8 rounded border border-slate-200 object-cover"
-                          />
-                        </a>
-                      )}
-                      {canUpdate && (
-                        <button
-                          type="button"
-                          onClick={() => void removePaymentLine(line.id)}
-                          disabled={update.isPending}
-                          className={cn(
-                            "rounded-full p-0.5 text-slate-400 hover:text-red-600 disabled:opacity-50",
-                            line.screenshotUrl ? "" : "ml-auto",
-                          )}
-                          aria-label={`Remove ${paymentMethodLabel(line.method)} line`}
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))
-                )}
-                {canUpdate && (order.payments?.length ?? 0) < MAX_ORDER_PAYMENTS && (
-                  <div className="rounded-md border border-dashed border-slate-200 p-2">
-                    <p className="mb-1.5 text-[11px] font-medium text-slate-600">Add a payment</p>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {OFFLINE_PAYMENT_METHODS.map((m) => (
-                        <button
-                          key={m.value}
-                          type="button"
-                          aria-pressed={addMethod === m.value}
-                          onClick={() => setAddMethod(m.value)}
-                          className={cn(
-                            "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition",
-                            addMethod === m.value
-                              ? "border-brand-500 bg-brand-500 text-white"
-                              : "hover:border-brand-300 border-slate-200 bg-white text-slate-700",
-                          )}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                      <div className="relative w-24">
-                        <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-slate-400">
-                          ₹
-                        </span>
-                        <input
-                          inputMode="decimal"
-                          value={addAmount}
-                          onChange={(e) => setAddAmount(e.target.value.replace(/[^0-9.]/g, ""))}
-                          placeholder="0"
-                          className={cn(inputClass, "h-8 py-1 pr-2 pl-5 text-sm")}
-                        />
-                      </div>
-                      {addPreview ? (
-                        <div className="relative">
-                          <img
-                            src={addPreview}
-                            alt="New payment proof"
-                            className="h-8 w-8 rounded border border-slate-200 object-cover"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setAddFile(null)}
-                            className="absolute -top-1.5 -right-1.5 rounded-full bg-white p-0.5 text-slate-500 shadow ring-1 ring-slate-200 hover:text-red-600"
-                            aria-label="Remove screenshot"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ) : (
-                        <label className="flex h-8 w-8 cursor-pointer items-center justify-center rounded border border-dashed border-slate-300 text-slate-400 hover:border-brand-500 hover:text-brand-600">
-                          <ImagePlus className="h-4 w-4" />
-                          <span className="sr-only">Add payment screenshot</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0] ?? null;
-                              e.target.value = "";
-                              setAddFile(file);
-                            }}
-                            className="sr-only"
-                          />
-                        </label>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void addPaymentLine()}
-                        disabled={lineBusy || update.isPending || !(Number(addAmount) > 0)}
-                        className="rounded-md bg-brand-500 px-2 py-1 text-[11px] font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-                      >
-                        {lineBusy ? "Adding…" : "Add"}
-                      </button>
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-500">Whose account</span>
-                      <PaidByField
-                        compact
-                        label="Whose account"
-                        value={addReceivedBy}
-                        onChange={setAddReceivedBy}
-                      />
-                    </div>
-                  </div>
-                )}
-                {lineError && <p className="text-[11px] text-red-700">{lineError}</p>}
-              </div>
-            )}
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {(["PENDING", "PARTIAL", "PAID", "FAILED", "REFUNDED"] as PaymentStatus[])
-                .filter((s) => s !== order.paymentStatus)
-                .map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => update.mutate({ id: order.id, paymentStatus: s })}
-                    disabled={update.isPending}
-                    className="rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-brand-500 hover:text-brand-700 disabled:opacity-50"
-                  >
-                    Mark {s.toLowerCase()}
-                  </button>
-                ))}
-            </div>
-          </Card>
-
-
-          <Card
-            title="Totals"
-            collapsible
-            summary={`₹${(activeCredits.length > 0 ? order.money.netTotal : Number(order.total)).toFixed(2)} · ${orderPaymentLabel(order)} · ${
-              isAwaitingOnlinePayment(order) ? "Awaiting payment" : order.paymentStatus.toLowerCase()
-            }`}
-          >
-            <div className="space-y-1 text-sm">
-              {Number(order.taxableAmount) > 0 && (
-                <>
-                  <Row label="Taxable amount" value={Number(order.taxableAmount)} muted />
-                  {Number(order.cgstAmount) > 0 && (
-                    <Row label="CGST" value={Number(order.cgstAmount)} muted />
-                  )}
-                  {Number(order.sgstAmount) > 0 && (
-                    <Row label="SGST" value={Number(order.sgstAmount)} muted />
-                  )}
-                  {Number(order.igstAmount) > 0 && (
-                    <Row label="IGST" value={Number(order.igstAmount)} muted />
-                  )}
-                  <div className="my-1 border-t border-dashed border-slate-200" />
-                </>
-              )}
-              <Row
-                label={orderGstOnTop(order) > 0 ? "Subtotal" : "Subtotal (incl. GST)"}
-                value={Number(order.subtotal)}
-              />
-              {isDelivery &&
-                (order.deliveryPaidToRider ? (
-                  <Row
-                    label="Delivery fee · paid to rider, not in total"
-                    value={Number(order.deliveryFee)}
-                    muted
-                  />
-                ) : (
-                  <Row label="Delivery fee" value={Number(order.deliveryFee)} />
-                ))}
-              {(isDelivery || Number(order.deliveryCost) > 0) && (
-                <OrderDeliveryCostRow order={order} canUpdate={canUpdate} />
-              )}
-              {Number(order.discount) > 0 && (
-                <Row
-                  label={order.couponCode ? `Discount (${order.couponCode})` : "Discount"}
-                  value={-Number(order.discount)}
-                />
-              )}
-              <OrderDiscountReasonRow order={order} canUpdate={canUpdate} />
-              {orderGstOnTop(order) > 0 && <Row label="GST (added)" value={orderGstOnTop(order)} />}
-              <div className="my-2 border-t-2 border-slate-900" />
-              <div className="flex items-baseline justify-between">
-                <span className="text-sm font-semibold text-slate-900">Total</span>
-                <span className="text-2xl font-semibold text-slate-900 tabular-nums">
-                  ₹{Number(order.total).toFixed(2)}
-                </span>
-              </div>
-              {activeCredits.length > 0 && (
-                <>
-                  <div className="mt-1 space-y-1">
-                    {activeCredits.map((n) => (
-                      <Row
-                        key={n.id}
-                        label={`${creditNoteLabel(n)} · ${n.creditNoteNumber}`}
-                        value={-Number(n.amount)}
-                      />
-                    ))}
-                  </div>
-                  <div className="mt-1 flex items-baseline justify-between border-t border-slate-200 pt-1">
-                    <span className="text-sm font-semibold text-slate-900">Net amount</span>
-                    <span className="text-lg font-semibold text-slate-900 tabular-nums">
-                      ₹{order.money.netTotal.toFixed(2)}
-                    </span>
-                  </div>
-                </>
-              )}
-              <p className="mt-1 text-[11px] text-slate-500">
-                Payment: {orderPaymentLabel(order)} ·{" "}
-                {isAwaitingOnlinePayment(order) ? "Awaiting online payment" : order.paymentStatus}
-              </p>
-              {Number(order.advanceAmount) > 0 && (
-                <>
-                  <Row label="Advance received" value={Number(order.advanceAmount)} muted />
-                  {order.money.refunds > 0 && (
-                    <Row label="Kept after refunds" value={order.money.received} muted />
-                  )}
-                  <Row label="Pending" value={order.money.pending} muted />
-                </>
-              )}
               {canAdjust && canAddCreditNote(order) && (
                 <button
                   type="button"
                   onClick={openCreditForm}
-                  className="mt-2 text-xs font-medium text-brand-700 hover:underline"
+                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
                 >
-                  Give discount or refund after billing
+                  Give discount or refund
                 </button>
               )}
             </div>
-          </Card>
-
-          {canReadInvoices && <InvoiceCard order={order} canUpdate={canUpdate} />}
-
-          <CreditNotesCard order={order} openRequest={creditOpenRequest} />
-
-          {/* Corporate orders need both documents: the tax invoice for the
-              books and the challan to hand over with the goods. */}
-          {canReadChallans && isCorporateOrder(order) && <ChallanCard order={order} />}
-
-          {order.customerNotes && (
-            <Card title="Customer notes">
-              <p className="text-sm text-slate-700">{order.customerNotes}</p>
-            </Card>
           )}
+          {canUpdate && !itemsEditLocked ? (
+            <OrderItemsEditPanel order={order} />
+          ) : (
+            <>
+              {canUpdate && order.items.length > 1 && !scheduleLocked && (
+                <BulkScheduleBar
+                  pending={update.isPending}
+                  onApply={async (deliveryDate, slotKey, slotLabel) => {
+                    await update.mutateAsync({
+                      id: order.id,
+                      items: order.items.map((it) => ({
+                        id: it.id,
+                        deliveryDate,
+                        deliverySlotKey: deliveryDate ? slotKey : null,
+                        deliverySlotLabel: deliveryDate ? slotLabel : null,
+                      })),
+                    });
+                  }}
+                />
+              )}
+              <ReorderList
+                as="ul"
+                className="divide-y divide-slate-100"
+                items={listedItems}
+                onReorder={(next) => {
+                  const hidden = order.items.filter((it) => isZeroExtraCharge(it));
+                  const itemIds = [...next, ...hidden].map((it) => it.id);
+                  setItemOrderIds(itemIds);
+                  void reorderItems.mutate({ id: order.id, itemIds });
+                }}
+                disabled={!canReorderItems || reorderItems.isPending}
+              >
+                {(it, ctx) => (
+                  <li ref={ctx.setNodeRef} style={ctx.style}>
+                    <OrderItemCard
+                      item={it}
+                      pending={update.isPending}
+                      onSaveSchedule={
+                        canUpdate && !scheduleLocked
+                          ? (payload) => update.mutateAsync({ id: order.id, items: [payload] })
+                          : undefined
+                      }
+                    />
+                    {canReorderItems && <ReorderHandle layout="below" {...ctx.handleProps} />}
+                  </li>
+                )}
+              </ReorderList>
+            </>
+          )}
+        </Card>
 
-          <Card
-            title="Admin notes"
-            subtitle="Only visible to the kitchen"
-            collapsible
-            summary={order.adminNotes?.trim() || "No notes yet"}
-          >
-            <textarea
-              rows={3}
-              value={adminNotes}
-              onChange={(e) => setAdminNotes(e.target.value)}
-              placeholder="e.g. Batch with tomorrow's Aditi order"
-              className={textareaClass}
+        <CustomerDetailsCard
+          order={order}
+          canEdit={canUpdate && order.status !== "CANCELLED" && order.paymentStatus !== "REFUNDED"}
+        />
+
+        <Card
+          title="Payment"
+          collapsible
+          summary={`${
+            order.paymentMethod === "cashfree" ? "Online (Cashfree)" : orderPaymentLabel(order)
+          } · ${paymentPlanLabel(order)} · ${
+            isAwaitingOnlinePayment(order) ? "Awaiting payment" : order.paymentStatus.toLowerCase()
+          }${order.money.pending > 0 ? ` · ₹${order.money.pending.toFixed(0)} pending` : ""}`}
+        >
+          <p className="text-sm text-slate-900">
+            {order.paymentMethod === "cashfree" ? "Online (Cashfree)" : orderPaymentLabel(order)} ·{" "}
+            {paymentPlanLabel(order)}
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <PaymentPill status={order.paymentStatus} />
+            {isAwaitingOnlinePayment(order) && <AwaitingPaymentBadge />}
+            <p className="text-[11px] text-slate-500 tabular-nums">
+              ₹{order.money.received.toFixed(0)} received
+              {order.money.pending > 0 && (
+                <span className="font-medium text-amber-700">
+                  {" "}
+                  · ₹{order.money.pending.toFixed(0)} pending
+                </span>
+              )}
+            </p>
+          </div>
+          {(order.paymentMethod === "cashfree" || (order.paymentAttempts?.length ?? 0) > 0) && (
+            <OnlinePaymentPanel order={order} canRefresh={canUpdate} />
+          )}
+          {order.paymentMethod !== "cashfree" && (
+            <div className="mt-3 space-y-2">
+              {(order.payments ?? []).length === 0 ? (
+                <p className="text-[11px] text-slate-500">No payment lines yet.</p>
+              ) : (
+                (order.payments ?? []).map((line) => (
+                  <div
+                    key={line.id}
+                    className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50/70 px-2 py-1.5"
+                  >
+                    <span className="text-xs font-medium text-slate-800">
+                      {paymentMethodLabel(line.method)}
+                    </span>
+                    <span className="text-xs text-slate-700 tabular-nums">
+                      ₹{Number(line.amount).toFixed(2)}
+                    </span>
+                    {line.receivedBy && (
+                      <span className="text-[11px] text-slate-500">{line.receivedBy.name}</span>
+                    )}
+                    {line.screenshotUrl && (
+                      <a
+                        href={line.screenshotUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="ml-auto"
+                      >
+                        <img
+                          src={line.screenshotUrl}
+                          alt={`${paymentMethodLabel(line.method)} proof`}
+                          className="h-8 w-8 rounded border border-slate-200 object-cover"
+                        />
+                      </a>
+                    )}
+                    {canUpdate && (
+                      <button
+                        type="button"
+                        onClick={() => void removePaymentLine(line.id)}
+                        disabled={update.isPending}
+                        className={cn(
+                          "rounded-full p-0.5 text-slate-400 hover:text-red-600 disabled:opacity-50",
+                          line.screenshotUrl ? "" : "ml-auto",
+                        )}
+                        aria-label={`Remove ${paymentMethodLabel(line.method)} line`}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+              {canUpdate && (order.payments?.length ?? 0) < MAX_ORDER_PAYMENTS && (
+                <div className="rounded-md border border-dashed border-slate-200 p-2">
+                  <p className="mb-1.5 text-[11px] font-medium text-slate-600">Add a payment</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {OFFLINE_PAYMENT_METHODS.map((m) => (
+                      <button
+                        key={m.value}
+                        type="button"
+                        aria-pressed={addMethod === m.value}
+                        onClick={() => setAddMethod(m.value)}
+                        className={cn(
+                          "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition",
+                          addMethod === m.value
+                            ? "border-brand-500 bg-brand-500 text-white"
+                            : "hover:border-brand-300 border-slate-200 bg-white text-slate-700",
+                        )}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                    <div className="relative w-24">
+                      <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-slate-400">
+                        ₹
+                      </span>
+                      <input
+                        inputMode="decimal"
+                        value={addAmount}
+                        onChange={(e) => setAddAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+                        placeholder="0"
+                        className={cn(inputClass, "h-8 py-1 pr-2 pl-5 text-sm")}
+                      />
+                    </div>
+                    {addPreview ? (
+                      <div className="relative">
+                        <img
+                          src={addPreview}
+                          alt="New payment proof"
+                          className="h-8 w-8 rounded border border-slate-200 object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setAddFile(null)}
+                          className="absolute -top-1.5 -right-1.5 rounded-full bg-white p-0.5 text-slate-500 shadow ring-1 ring-slate-200 hover:text-red-600"
+                          aria-label="Remove screenshot"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <label className="flex h-8 w-8 cursor-pointer items-center justify-center rounded border border-dashed border-slate-300 text-slate-400 hover:border-brand-500 hover:text-brand-600">
+                        <ImagePlus className="h-4 w-4" />
+                        <span className="sr-only">Add payment screenshot</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0] ?? null;
+                            e.target.value = "";
+                            setAddFile(file);
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void addPaymentLine()}
+                      disabled={lineBusy || update.isPending || !(Number(addAmount) > 0)}
+                      className="rounded-md bg-brand-500 px-2 py-1 text-[11px] font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+                    >
+                      {lineBusy ? "Adding…" : "Add"}
+                    </button>
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-500">Whose account</span>
+                    <PaidByField
+                      compact
+                      label="Whose account"
+                      value={addReceivedBy}
+                      onChange={setAddReceivedBy}
+                    />
+                  </div>
+                </div>
+              )}
+              {lineError && <p className="text-[11px] text-red-700">{lineError}</p>}
+            </div>
+          )}
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {(["PENDING", "PARTIAL", "PAID", "FAILED", "REFUNDED"] as PaymentStatus[])
+              .filter((s) => s !== order.paymentStatus)
+              .map((s) => (
+                <button
+                  key={s}
+                  onClick={() => update.mutate({ id: order.id, paymentStatus: s })}
+                  disabled={update.isPending}
+                  className="rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-brand-500 hover:text-brand-700 disabled:opacity-50"
+                >
+                  Mark {s.toLowerCase()}
+                </button>
+              ))}
+          </div>
+        </Card>
+
+        <Card
+          title="Totals"
+          collapsible
+          summary={`₹${(activeCredits.length > 0 ? order.money.netTotal : Number(order.total)).toFixed(2)} · ${orderPaymentLabel(order)} · ${
+            isAwaitingOnlinePayment(order) ? "Awaiting payment" : order.paymentStatus.toLowerCase()
+          }`}
+        >
+          <div className="space-y-1 text-sm">
+            {Number(order.taxableAmount) > 0 && (
+              <>
+                <Row label="Taxable amount" value={Number(order.taxableAmount)} muted />
+                {Number(order.cgstAmount) > 0 && (
+                  <Row label="CGST" value={Number(order.cgstAmount)} muted />
+                )}
+                {Number(order.sgstAmount) > 0 && (
+                  <Row label="SGST" value={Number(order.sgstAmount)} muted />
+                )}
+                {Number(order.igstAmount) > 0 && (
+                  <Row label="IGST" value={Number(order.igstAmount)} muted />
+                )}
+                <div className="my-1 border-t border-dashed border-slate-200" />
+              </>
+            )}
+            <Row
+              label={orderGstOnTop(order) > 0 ? "Subtotal" : "Subtotal (incl. GST)"}
+              value={Number(order.subtotal)}
             />
-            <div className="mt-2 flex items-center justify-end gap-2">
-              {update.isPending && <span className="text-xs text-slate-500">Saving…</span>}
+            {isDelivery &&
+              (order.deliveryPaidToRider ? (
+                <Row
+                  label="Delivery fee · paid to rider, not in total"
+                  value={Number(order.deliveryFee)}
+                  muted
+                />
+              ) : (
+                <Row label="Delivery fee" value={Number(order.deliveryFee)} />
+              ))}
+            {(isDelivery || Number(order.deliveryCost) > 0) && (
+              <OrderDeliveryCostRow order={order} canUpdate={canUpdate} />
+            )}
+            {Number(order.discount) > 0 && (
+              <Row
+                label={order.couponCode ? `Discount (${order.couponCode})` : "Discount"}
+                value={-Number(order.discount)}
+              />
+            )}
+            <OrderDiscountReasonRow order={order} canUpdate={canUpdate} />
+            {orderGstOnTop(order) > 0 && <Row label="GST (added)" value={orderGstOnTop(order)} />}
+            <div className="my-2 border-t-2 border-slate-900" />
+            <div className="flex items-baseline justify-between">
+              <span className="text-sm font-semibold text-slate-900">Total</span>
+              <span className="text-2xl font-semibold text-slate-900 tabular-nums">
+                ₹{Number(order.total).toFixed(2)}
+              </span>
+            </div>
+            {activeCredits.length > 0 && (
+              <>
+                <div className="mt-1 space-y-1">
+                  {activeCredits.map((n) => (
+                    <Row
+                      key={n.id}
+                      label={`${creditNoteLabel(n)} · ${n.creditNoteNumber}`}
+                      value={-Number(n.amount)}
+                    />
+                  ))}
+                </div>
+                <div className="mt-1 flex items-baseline justify-between border-t border-slate-200 pt-1">
+                  <span className="text-sm font-semibold text-slate-900">Net amount</span>
+                  <span className="text-lg font-semibold text-slate-900 tabular-nums">
+                    ₹{order.money.netTotal.toFixed(2)}
+                  </span>
+                </div>
+              </>
+            )}
+            <p className="mt-1 text-[11px] text-slate-500">
+              Payment: {orderPaymentLabel(order)} ·{" "}
+              {isAwaitingOnlinePayment(order) ? "Awaiting online payment" : order.paymentStatus}
+            </p>
+            {Number(order.advanceAmount) > 0 && (
+              <>
+                <Row label="Advance received" value={Number(order.advanceAmount)} muted />
+                {order.money.refunds > 0 && (
+                  <Row label="Kept after refunds" value={order.money.received} muted />
+                )}
+                <Row label="Pending" value={order.money.pending} muted />
+              </>
+            )}
+            {canAdjust && canAddCreditNote(order) && (
               <button
                 type="button"
-                onClick={() => update.mutate({ id: order.id, adminNotes })}
-                disabled={update.isPending || adminNotes === (order.adminNotes ?? "")}
-                className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+                onClick={openCreditForm}
+                className="mt-2 text-xs font-medium text-brand-700 hover:underline"
               >
-                <Save className="h-3.5 w-3.5" /> Save notes
+                Give discount or refund after billing
               </button>
-            </div>
-          </Card>
+            )}
+          </div>
+        </Card>
 
-          {(order.status !== "CANCELLED" || canDelete) && (
-            <section className="rounded-card divide-y divide-slate-100 border border-slate-200 bg-white">
-              {order.status !== "CANCELLED" && <CancelOrderCard order={order} />}
-              {canDelete && <DeleteOrderCard order={order} />}
-            </section>
-          )}
+        {canReadInvoices && <InvoiceCard order={order} canUpdate={canUpdate} />}
+
+        <CreditNotesCard order={order} openRequest={creditOpenRequest} />
+
+        {/* Corporate orders need both documents: the tax invoice for the
+              books and the challan to hand over with the goods. */}
+        {canReadChallans && isCorporateOrder(order) && <ChallanCard order={order} />}
+
+        {order.customerNotes && (
+          <Card title="Customer notes">
+            <p className="text-sm text-slate-700">{order.customerNotes}</p>
+          </Card>
+        )}
+
+        <Card
+          title="Admin notes"
+          subtitle="Only visible to the kitchen"
+          collapsible
+          summary={order.adminNotes?.trim() || "No notes yet"}
+        >
+          <textarea
+            rows={3}
+            value={adminNotes}
+            onChange={(e) => setAdminNotes(e.target.value)}
+            placeholder="e.g. Batch with tomorrow's Aditi order"
+            className={textareaClass}
+          />
+          <div className="mt-2 flex items-center justify-end gap-2">
+            {update.isPending && <span className="text-xs text-slate-500">Saving…</span>}
+            <button
+              type="button"
+              onClick={() => update.mutate({ id: order.id, adminNotes })}
+              disabled={update.isPending || adminNotes === (order.adminNotes ?? "")}
+              className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" /> Save notes
+            </button>
+          </div>
+        </Card>
+
+        {(order.status !== "CANCELLED" || canDelete) && (
+          <section className="divide-y divide-slate-100 rounded-card border border-slate-200 bg-white">
+            {order.status !== "CANCELLED" && <CancelOrderCard order={order} />}
+            {canDelete && <DeleteOrderCard order={order} />}
+          </section>
+        )}
       </div>
     </div>
   );
@@ -1032,7 +1024,9 @@ function CancelOrderCard({ order }: { order: AdminOrder }) {
         <div className="min-w-0">
           <p className="text-sm font-medium text-slate-900">Cancel order</p>
           {!confirming && (
-            <p className="text-[11px] leading-snug text-slate-500">Stops the order and emails the customer</p>
+            <p className="text-[11px] leading-snug text-slate-500">
+              Stops the order and emails the customer
+            </p>
           )}
         </div>
         {!confirming && (
@@ -1087,9 +1081,7 @@ function DeleteOrderCard({ order }: { order: AdminOrder }) {
 
   const matches = typed.trim().toUpperCase() === order.orderNumber.toUpperCase();
   const paidAmount =
-    order.paymentStatus === "PAID" || order.paymentStatus === "PARTIAL"
-      ? order.money.received
-      : 0;
+    order.paymentStatus === "PAID" || order.paymentStatus === "PARTIAL" ? order.money.received : 0;
   const creditCount = (order.creditNotes ?? []).length;
   const warnings = [
     order.invoiceNumber &&
@@ -1135,56 +1127,56 @@ function DeleteOrderCard({ order }: { order: AdminOrder }) {
         )}
       </div>
       {open && (
-          <form
-            className="mt-2 space-y-2.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (matches) void submit();
-            }}
-          >
-            {warnings.length > 0 && (
-              <ul className="space-y-1.5 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                {warnings.map((w) => (
-                  <li key={w}>{w}</li>
-                ))}
-              </ul>
-            )}
-            <label className="block">
-              <span className="text-xs text-slate-600">
-                Type <span className="font-mono font-semibold">{order.orderNumber}</span> to confirm
-              </span>
-              <input
-                autoFocus
-                value={typed}
-                onChange={(e) => setTyped(e.target.value)}
-                placeholder={order.orderNumber}
-                className={cn(inputClass, "mt-1 font-mono")}
-              />
-            </label>
-            {error && <p className="text-xs text-red-700">{error}</p>}
-            <div className="flex items-center gap-2">
-              <button
-                type="submit"
-                disabled={!matches || remove.isPending}
-                className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {remove.isPending ? "Deleting…" : "Delete permanently"}
-              </button>
-              <button
-                type="button"
-                disabled={remove.isPending}
-                onClick={() => {
-                  setOpen(false);
-                  setTyped("");
-                  setError(null);
-                }}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-              >
-                Keep order
-              </button>
-            </div>
-          </form>
+        <form
+          className="mt-2 space-y-2.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (matches) void submit();
+          }}
+        >
+          {warnings.length > 0 && (
+            <ul className="space-y-1.5 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
+          <label className="block">
+            <span className="text-xs text-slate-600">
+              Type <span className="font-mono font-semibold">{order.orderNumber}</span> to confirm
+            </span>
+            <input
+              autoFocus
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              placeholder={order.orderNumber}
+              className={cn(inputClass, "mt-1 font-mono")}
+            />
+          </label>
+          {error && <p className="text-xs text-red-700">{error}</p>}
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              disabled={!matches || remove.isPending}
+              className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {remove.isPending ? "Deleting…" : "Delete permanently"}
+            </button>
+            <button
+              type="button"
+              disabled={remove.isPending}
+              onClick={() => {
+                setOpen(false);
+                setTyped("");
+                setError(null);
+              }}
+              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              Keep order
+            </button>
+          </div>
+        </form>
       )}
     </div>
   );
@@ -1209,15 +1201,17 @@ function BuyerGstEditor({
 
   const normalized = normalizeGstin(gstin);
   const gstinError = gstinIssue(normalized);
-  const nameError =
-    companyName.trim().length < 2 ? "Enter the registered business name" : null;
+  const nameError = companyName.trim().length < 2 ? "Enter the registered business name" : null;
   const newState = gstinError ? null : gstinStateCode(normalized);
   const unchanged =
     normalized === (order.customerGstin ?? "") &&
     companyName.trim() === (order.customerCompanyName ?? "");
   const stateChanges = !!newState && !!order.placeOfSupply && newState !== order.placeOfSupply;
 
-  const submit = async (body: { customerGstin: string | null; customerCompanyName: string | null }) => {
+  const submit = async (body: {
+    customerGstin: string | null;
+    customerCompanyName: string | null;
+  }) => {
     setError(null);
     try {
       const result = await save.mutateAsync({ id: order.id, ...body });
@@ -1294,8 +1288,8 @@ function BuyerGstEditor({
       {order.invoiceNumber && (
         <p className="text-xs text-slate-500">
           Invoice <span className="font-mono">{order.invoiceNumber}</span> is already issued. The
-          next download or email will show these details under the same number — send the
-          customer the updated copy.
+          next download or email will show these details under the same number — send the customer
+          the updated copy.
         </p>
       )}
       {error && <p className="text-xs text-red-700">{error}</p>}
