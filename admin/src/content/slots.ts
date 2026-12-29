@@ -9,6 +9,29 @@ export const TIME_SLOTS = [
 
 export type TimeSlotKey = (typeof TIME_SLOTS)[number]["key"];
 
+/** IST hour (0–23) → slot, or null before the 9 AM window. */
+export function slotKeyForHour(hour: number): TimeSlotKey | null {
+  if (hour >= 9 && hour < 12) return "morning";
+  if (hour >= 12 && hour < 16) return "afternoon";
+  if (hour >= 16 && hour < 20) return "evening";
+  if (hour >= 20 && hour < 23) return "late-evening";
+  if (hour >= 23) return "midnight";
+  return null;
+}
+
+export function currentIstSlotKey(now = new Date()): TimeSlotKey | null {
+  const hourPart = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    hourCycle: "h23",
+  })
+    .formatToParts(now)
+    .find((part) => part.type === "hour")?.value;
+  const hour = Number(hourPart);
+  if (!Number.isFinite(hour)) return null;
+  return slotKeyForHour(hour % 24);
+}
+
 /**
  * Chronological position of a slot, for ordering within a single day.
  * Needed because slot keys sort alphabetically in SQL ("afternoon" before

@@ -17,9 +17,11 @@ import { cn } from "@/lib/cn";
 interface OrderBoardCardProps {
   order: AdminOrderListItem;
   flow?: "kitchen" | "courier";
+  /** Hide slot/date when the parent already groups by slot. */
+  showSlot?: boolean;
 }
 
-export function OrderBoardCard({ order, flow = "kitchen" }: OrderBoardCardProps) {
+export function OrderBoardCard({ order, flow = "kitchen", showSlot = true }: OrderBoardCardProps) {
   const update = useUpdateOrder();
   const advance = nextStatus(order.status);
   const canAdvance = advance && order.status !== "DELIVERED" && order.status !== "CANCELLED";
@@ -65,7 +67,7 @@ export function OrderBoardCard({ order, flow = "kitchen" }: OrderBoardCardProps)
               ) : (
                 <Store className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
               )}
-              <p className="text-xs font-semibold text-slate-900">{slotLine}</p>
+              {showSlot && <p className="text-xs font-semibold text-slate-900">{slotLine}</p>}
               <StatusPill status={order.status} />
               {order.isSurpriseGift && <SurpriseGiftBadge compact />}
               {isAwaitingOnlinePayment(order) && <AwaitingPaymentBadge />}
