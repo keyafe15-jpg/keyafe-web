@@ -5,7 +5,12 @@ import { HttpError } from "../../utils/httpError.js";
 import { gstinIssue, gstinStateCode, normalizeGstin } from "../../lib/gstin.js";
 import { sanitizeSiteLink } from "../../lib/siteLink.js";
 import { FALLBACK_SELLER_STATE_CODE } from "../orders/order.tax.js";
-import { getWhatsAppApiStatus, sendWhatsAppTest, staffWhatsAppFromEnv } from "../../lib/whatsapp.js";
+import {
+  getWhatsAppApiStatus,
+  lookupWhatsAppDelivery,
+  sendWhatsAppTest,
+  staffWhatsAppFromEnv,
+} from "../../lib/whatsapp.js";
 import { normalizePhone } from "./businessContact.js";
 import {
   getPublicStoreProfile,
@@ -209,10 +214,17 @@ adminBusinessRouter.post("/whatsapp-test", async (req, res) => {
     throw err;
   }
 
+  let delivery = null;
+  if (result.requestId) {
+    await new Promise((r) => setTimeout(r, 2500));
+    delivery = await lookupWhatsAppDelivery(result.requestId);
+  }
+
   res.json({
     ok: true,
     to: result.to,
     requestId: result.requestId ?? null,
+    delivery,
   });
 });
 

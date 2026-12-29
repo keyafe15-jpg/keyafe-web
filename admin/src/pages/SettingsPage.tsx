@@ -222,10 +222,13 @@ function WhatsAppTestButton({ defaultPhone }: { defaultPhone?: string }) {
     setNote(null);
     try {
       const result = await send.mutateAsync(phone.trim() || undefined);
-      const where = result.to[0] ?? "that number";
-      setNote(
-        `MSG91 accepted a confirmation template to ${where}${result.requestId ? ` · ${result.requestId}` : ""}. If nothing arrives, check MSG91 → WhatsApp → Logs.`,
-      );
+      const d = result.delivery;
+      const bits = [
+        d?.status,
+        d?.failureReason,
+        result.requestId,
+      ].filter(Boolean);
+      setNote(bits.join(" · ") || "ok");
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not send test");
     }

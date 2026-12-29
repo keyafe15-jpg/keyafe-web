@@ -7,6 +7,7 @@ const MSG91_WA_TEXT_URL = `${MSG91_WA_BASE}/whatsapp-outbound-message/`;
 /** Approved templates — https://docs.msg91.com/whatsapp/template-bulk */
 const MSG91_WA_BULK_URL = `${MSG91_WA_BASE}/whatsapp-outbound-message/bulk/`;
 const MSG91_WA_NUMBERS_URL = `${MSG91_WA_BASE}/whatsapp-activation/`;
+const MSG91_WA_LOGS_URL = "https://control.msg91.com/api/v5/report/logs/p/wa";
 
 function digits(phone: string): string {
   const raw = phone.replace(/\D/g, "");
@@ -54,7 +55,9 @@ function summarizeMsg91(rawText: string): {
   return {
     msg91Type: typeof parsed.type === "string" ? parsed.type : undefined,
     msg91Status: typeof parsed.status === "string" ? parsed.status : undefined,
-    msg91Message: msg91Message(parsed.message ?? parsed.error ?? parsed.errors),
+    msg91Message: msg91Message(
+      parsed.message ?? parsed.error ?? parsed.errors ?? (typeof parsed.data === "string" ? parsed.data : undefined),
+    ),
     requestId,
     hasError: parsed.hasError === true || parsed.type === "error",
     detail: rawText.slice(0, 500),
@@ -133,6 +136,47 @@ async function fetchIntegratedNumbers(): Promise<IntegratedWaNumber[]> {
   }
 }
 
+function istDateKey(now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(now);
+}
+
+export type WhatsAppDelivery = {
+  status: string | null;
+  failureReason: string | null;
+  messageType: string | null;
+  templateName: string | null;
+};
+
+export async function lookupWhatsAppDelivery(requestId: string): Promise<WhatsAppDelivery | null> {
+  if (!waAuthKey() || !requestId) return null;
+  const day = istDateKey();
+  const url = new URL(MSG91_WA_LOGS_URL);
+  url.searchParams.set("startDate", day);
+  url.searchParams.set("endDate", day);
+  url.searchParams.set("requestId", requestId);
+  url.searchParams.set(
+    "fields",
+    "requestId,status,failureReason,messageType,templateName,customerNumber",
+  );
+  try {
+    const res = await fetch(url, { headers: msg91Headers() });
+    const raw = await res.text();
+    const parsed = raw ? (JSON.parse(raw) as { data?: unknown }) : {};
+    const rows = Array.isArray(parsed.data) ? parsed.data : [];
+    const row = rows[0] && typeof rows[0] === "object" ? (rows[0] as Record<string, unknown>) : null;
+    if (!row) return null;
+    return {
+      status: typeof row.status === "string" ? row.status : null,
+      failureReason: typeof row.failureReason === "string" ? row.failureReason : null,
+      messageType: typeof row.messageType === "string" ? row.messageType : null,
+      templateName: typeof row.templateName === "string" ? row.templateName : null,
+    };
+  } catch (err) {
+    logger.warn({ err, requestId }, "whatsapp delivery lookup failed");
+    return null;
+  }
+}
+
 export async function getWhatsAppApiStatus() {
   const envNumber = env.MSG91_WHATSAPP_NUMBER ? digits(env.MSG91_WHATSAPP_NUMBER) : null;
   const listed = waAuthKey() ? await fetchIntegratedNumbers() : [];
@@ -146,17 +190,8 @@ export async function getWhatsAppApiStatus() {
   };
 }
 
-async function explainNotIntegrated(tried: string, apiMessage: string): Promise<string> {
-  const listed = await fetchIntegratedNumbers();
-  if (listed.length === 0) {
-    return `${apiMessage}. Sending from the MSG91 website uses your login, not the server auth key. This key’s “list numbers” API returned none (integrated_number was empty). In MSG91 → Authkey, open the key stored in MSG91_AUTH_KEY / MSG91_WHATSAPP_AUTH_KEY and confirm its rule allows WhatsApp, IP security is off or this server is whitelisted, then retry.`;
-  }
-  const same = listed.find((row) => row.number === tried);
-  if (same && same.status && same.status.toLowerCase() !== "active") {
-    return `${apiMessage}. ${tried} is on the account but status is “${same.status}”. Finish onboarding in MSG91 → WhatsApp → Number.`;
-  }
-  const names = listed.map((row) => `${row.number}${row.status ? ` (${row.status})` : ""}`).join(", ");
-  return `${apiMessage}. MSG91_WHATSAPP_NUMBER is ${tried}, but this auth key’s integrated numbers are: ${names}. Put one of those in MSG91_WHATSAPP_NUMBER.`;
+function resultReason(msg91: ReturnType<typeof summarizeMsg91>, httpStatus: number): string {
+  return msg91.msg91Message || msg91.detail || `MSG91 HTTP ${httpStatus}`;
 }
 
 function templateLanguage(template: string): string {
@@ -301,13 +336,9 @@ export async function sendWhatsAppTemplate(args: {
         { ...base, httpStatus: res.status, ...msg91 },
         "whatsapp send failed",
       );
-      const apiMessage = msg91.msg91Message || `MSG91 HTTP ${res.status}`;
-      const reason = /not integrated/i.test(apiMessage)
-        ? await explainNotIntegrated(integratedNumber(), apiMessage)
-        : apiMessage;
       return {
         ok: false,
-        reason,
+        reason: resultReason(msg91, res.status),
         requestId: msg91.requestId,
         detail: msg91.detail,
         to: base.to,
@@ -384,13 +415,9 @@ export async function sendWhatsAppText(args: {
     const failed = !res.ok || msg91.hasError || msg91.msg91Type === "error";
     if (failed) {
       logger.error({ ...base, httpStatus: res.status, ...msg91 }, "whatsapp text send failed");
-      const apiMessage = msg91.msg91Message || `MSG91 HTTP ${res.status}`;
-      const reason = /not integrated/i.test(apiMessage)
-        ? await explainNotIntegrated(sender, apiMessage)
-        : apiMessage;
       return {
         ok: false,
-        reason,
+        reason: resultReason(msg91, res.status),
         requestId: msg91.requestId,
         detail: msg91.detail,
         to: base.to,

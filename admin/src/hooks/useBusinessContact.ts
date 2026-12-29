@@ -50,6 +50,12 @@ export type WhatsAppTestResult = {
   ok: true;
   to: string[];
   requestId: string | null;
+  delivery: {
+    status: string | null;
+    failureReason: string | null;
+    messageType: string | null;
+    templateName: string | null;
+  } | null;
 };
 
 export function useSendWhatsAppTest() {
