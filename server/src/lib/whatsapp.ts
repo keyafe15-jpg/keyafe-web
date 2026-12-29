@@ -266,7 +266,8 @@ type Msg91TemplateMeta = {
   language: string;
   status: string;
   bodyVariableCount: number;
-  urlButtonNeedsParam: boolean;
+  /** true = dynamic URL button, false = static URL button, null = none / unknown */
+  urlButtonNeedsParam: boolean | null;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -300,10 +301,15 @@ function parseMsg91TemplateRow(row: unknown): Msg91TemplateMeta | null {
   }
 
   let bodyVariableCount = 0;
-  let urlButtonNeedsParam = false;
+  let urlButtonNeedsParam: boolean | null = null;
   const listed =
     Number(rec.variable_count ?? rec.no_of_variable ?? rec.body_variable_count) || 0;
   if (listed > 0) bodyVariableCount = listed;
+
+  const markUrlButton = (url: string) => {
+    const needs = url.includes("{{") || /\{\{\d+\}\}/.test(url);
+    urlButtonNeedsParam = urlButtonNeedsParam === true || needs;
+  };
 
   const walk = (node: unknown) => {
     if (Array.isArray(node)) {
@@ -319,10 +325,14 @@ function parseMsg91TemplateRow(row: unknown): Msg91TemplateMeta | null {
     } else if (text && !type) {
       bodyVariableCount = Math.max(bodyVariableCount, countPlaceholders(text));
     }
-    const url = String(obj.url ?? obj.website_url ?? "");
+    const url = String(obj.url ?? obj.website_url ?? obj.button_url ?? "");
     const btnType = String(obj.sub_type ?? obj.subtype ?? obj.type ?? "").toLowerCase();
-    if ((btnType === "url" || type === "URL") && (url.includes("{{") || text.includes("{{"))) {
-      urlButtonNeedsParam = true;
+    const isUrlButton = btnType === "url" || type === "URL";
+    if (isUrlButton) {
+      markUrlButton(url || text);
+      if (urlButtonNeedsParam === null) urlButtonNeedsParam = false;
+    } else if (url) {
+      markUrlButton(url);
     }
     if (obj.buttons) walk(obj.buttons);
     if (obj.button) walk(obj.button);
@@ -461,7 +471,10 @@ export async function sendWhatsAppTemplate(args: {
   const meta = isWhatsAppConfigured() ? await resolveTemplateMeta(args.template) : undefined;
   const language = meta?.language || templateLanguage(args.template);
   const buttonUrlSuffix =
-    meta && !meta.urlButtonNeedsParam ? undefined : args.buttonUrlSuffix;
+    meta?.urlButtonNeedsParam === false
+      ? undefined
+      : args.buttonUrlSuffix ||
+        (meta?.urlButtonNeedsParam ? args.orderNumber || args.orderId : undefined);
   const base = {
     event: args.event,
     orderId: args.orderId,

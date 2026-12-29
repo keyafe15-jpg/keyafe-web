@@ -180,6 +180,7 @@ export async function sendStaffNewOrderWhatsApp(
     to,
     template: env.WHATSAPP_TPL_NEW_ORDER_STAFF,
     bodyParams: staffNewBody(order),
+    buttonUrlSuffix: order.orderNumber,
   });
 }
 
@@ -229,6 +230,7 @@ export async function sendCustomerOrderCancelledWhatsApp(
     to: customerPhone(order),
     template: env.WHATSAPP_TPL_CANCELLED,
     bodyParams: cancelledCustomerBody(order),
+    buttonUrlSuffix: order.orderNumber,
   });
 }
 
@@ -249,6 +251,7 @@ export async function sendStaffOrderCancelledWhatsApp(
     to: staff,
     template: env.WHATSAPP_TPL_CANCELLED_STAFF,
     bodyParams: cancelledStaffBody(order, by),
+    buttonUrlSuffix: order.orderNumber,
   });
 }
 
